@@ -1,0 +1,174 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { BookOpen, Pencil, Plus, Trash2 } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { AvailabilityBadge } from "@/components/shared/availability-badge";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { assetUrl } from "@/lib/const";
+import { BookFormDialog } from "./book-form-dialog";
+import { deleteBookAction } from "./actions";
+import type { BookResponse } from "@/types/book";
+import type { CategoryResponse } from "@/types/category";
+import type { PublisherResponse } from "@/types/publisher";
+import type { AuthorResponse } from "@/types/author";
+
+interface BookManagementTableProps {
+  books: BookResponse[];
+  categories: CategoryResponse[];
+  publishers: PublisherResponse[];
+  authors: AuthorResponse[];
+}
+
+export function BookManagementTable({ books, categories, publishers, authors }: BookManagementTableProps) {
+  const router = useRouter();
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<BookResponse | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<BookResponse | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const openCreate = () => {
+    setEditing(null);
+    setFormOpen(true);
+  };
+
+  const openEdit = (book: BookResponse) => {
+    setEditing(book);
+    setFormOpen(true);
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const result = await deleteBookAction(deleteTarget.id);
+      if (result.success) {
+        toast.success("Book deleted.");
+        setDeleteTarget(null);
+        router.refresh();
+      } else {
+        toast.error(result.message || "Failed to delete book.");
+      }
+    } catch (error) {
+      console.error("Unexpected error while deleting book:", error);
+      toast.error(error instanceof Error ? error.message : "Something went wrong. Please try again.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <Button className="gap-1.5" onClick={openCreate}>
+          <Plus className="size-4" />
+          Add Book
+        </Button>
+      </div>
+
+      {books.length === 0 ? (
+        <div className="rounded-xl border border-dashed p-12 text-center text-sm text-muted-foreground">
+          No books in the catalog yet.
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Book</TableHead>
+                <TableHead>ISBN</TableHead>
+                <TableHead>Category</TableHead>
+                <TableHead>Copies</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="w-24 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {books.map((book) => {
+                const cover = assetUrl(book.coverImage);
+                return (
+                  <TableRow key={book.id}>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <div className="relative size-10 shrink-0 overflow-hidden rounded bg-muted">
+                          {cover ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={cover} alt={book.title} className="h-full w-full object-cover" />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center">
+                              <BookOpen className="size-4 text-muted-foreground/50" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate font-medium">{book.title}</p>
+                          <p className="truncate text-xs text-muted-foreground">{book.authorName ?? "Unknown author"}</p>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs text-muted-foreground">{book.isbn}</TableCell>
+                    <TableCell className="text-muted-foreground">{book.categoryName ?? "-"}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {book.availableCopies}/{book.totalCopies}
+                    </TableCell>
+                    <TableCell>
+                      <AvailabilityBadge availableCopies={book.availableCopies} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1">
+                        <Button variant="ghost" size="icon" className="size-8" onClick={() => openEdit(book)}>
+                          <Pencil className="size-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 text-destructive hover:text-destructive"
+                          onClick={() => setDeleteTarget(book)}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
+      {formOpen && (
+        <BookFormDialog
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          book={editing}
+          categories={categories}
+          publishers={publishers}
+          authors={authors}
+        />
+      )}
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        onConfirm={handleDelete}
+        loading={deleting}
+        variant="destructive"
+        title="Delete book?"
+        description={`This will permanently remove "${deleteTarget?.title}" from the catalog.`}
+        confirmLabel="Delete"
+      />
+    </div>
+  );
+}

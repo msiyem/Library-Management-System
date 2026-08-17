@@ -1,0 +1,76 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { Search } from "lucide-react";
+
+import { Input } from "@/components/ui/input";
+import { DefaultSelect } from "@/components/app_inputs/DefaultSelect";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import type { CategoryResponse } from "@/types/category";
+
+interface BookFilterBarProps {
+  categories: CategoryResponse[];
+}
+
+const AVAILABILITY_OPTIONS = [
+  { label: "All Books", value: "all" },
+  { label: "Available Now", value: "available" },
+  { label: "Currently Borrowed", value: "borrowed" },
+];
+
+export function BookFilterBar({ categories }: BookFilterBarProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  const debouncedQuery = useDebouncedValue(query, 400);
+
+  const updateParam = (key: string, value: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (!value || value === "all") {
+      params.delete(key);
+    } else {
+      params.set(key, value);
+    }
+    params.delete("page");
+    router.push(`${pathname}?${params.toString()}`);
+  };
+
+  useEffect(() => {
+    if (debouncedQuery === (searchParams.get("q") ?? "")) return;
+    updateParam("q", debouncedQuery);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedQuery]);
+
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+      <div className="relative flex-1 sm:max-w-xs">
+        <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search title, ISBN, author..."
+          className="pl-9"
+        />
+      </div>
+
+      <DefaultSelect
+        value={searchParams.get("category") ?? "all"}
+        onValueChange={(value) => updateParam("category", value)}
+        placeholder="Category"
+        className="w-full sm:w-44"
+        options={[{ label: "All Categories", value: "all" }, ...categories.map((c) => ({ label: c.name, value: String(c.id) }))]}
+      />
+
+      <DefaultSelect
+        value={searchParams.get("availability") ?? "all"}
+        onValueChange={(value) => updateParam("availability", value)}
+        placeholder="Availability"
+        className="w-full sm:w-44"
+        options={AVAILABILITY_OPTIONS}
+      />
+    </div>
+  );
+}

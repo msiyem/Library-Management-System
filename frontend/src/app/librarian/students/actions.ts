@@ -1,0 +1,47 @@
+"use server";
+
+import { private_api_call } from "@/actions/private_api_call";
+import { ActionResult, PagedResult } from "@/types/api";
+import { StudentSummary } from "@/types/user";
+import { BorrowResponse } from "@/types/borrow";
+
+export async function getStudents(params: { search?: string; page?: number; limit?: number }): Promise<
+  ActionResult<PagedResult<StudentSummary>>
+> {
+  try {
+    const query = new URLSearchParams();
+    if (params.search) query.set("search", params.search);
+    query.set("page", String(params.page ?? 1));
+    query.set("limit", String(params.limit ?? 15));
+
+    const result = await private_api_call<{ students: StudentSummary[]; meta: PagedResult<StudentSummary>["meta"] }>({
+      path: `users/students?${query.toString()}`,
+      method: "GET",
+    });
+
+    if (!result.success || !result.data) return { success: false, data: null, message: result.message };
+    return { success: true, data: { items: result.data.students, meta: result.data.meta } };
+  } catch (error) {
+    console.error("getStudents failed:", error);
+    return { success: false, data: null, message: "Failed to load students" };
+  }
+}
+
+export async function getStudentBorrowHistory(
+  studentId: number,
+  params: { page?: number; limit?: number },
+): Promise<ActionResult<{ student: StudentSummary; borrows: BorrowResponse[]; meta: PagedResult<BorrowResponse>["meta"] }>> {
+  try {
+    const query = new URLSearchParams();
+    query.set("page", String(params.page ?? 1));
+    query.set("limit", String(params.limit ?? 10));
+
+    return await private_api_call<{ student: StudentSummary; borrows: BorrowResponse[]; meta: PagedResult<BorrowResponse>["meta"] }>({
+      path: `borrow/student/${studentId}?${query.toString()}`,
+      method: "GET",
+    });
+  } catch (error) {
+    console.error("getStudentBorrowHistory failed:", error);
+    return { success: false, data: null, message: "Failed to load student history" };
+  }
+}
