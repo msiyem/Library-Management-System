@@ -3,6 +3,7 @@
 import { private_api_call } from "@/actions/private_api_call";
 import { ActionResult } from "@/types/api";
 import { StudentDashboard } from "@/types/dashboard";
+import { BorrowResponse } from "@/types/borrow";
 
 export async function getStudentDashboard(): Promise<ActionResult<StudentDashboard>> {
   try {
@@ -10,5 +11,18 @@ export async function getStudentDashboard(): Promise<ActionResult<StudentDashboa
   } catch (error) {
     console.error("getStudentDashboard failed:", error);
     return { success: false, data: null, message: "Failed to load dashboard" };
+  }
+}
+
+export async function borrowBookAction(bookId: number): Promise<ActionResult<BorrowResponse>> {
+  try {
+    return await private_api_call<BorrowResponse>({
+      path: "borrow/me/issue",
+      method: "POST",
+      body: { book_id: bookId },
+    });
+  } catch (error) {
+    console.error("borrowBookAction failed:", error);
+    return { success: false, data: null, message: error instanceof Error ? error.message : "Failed to borrow book" };
   }
 }

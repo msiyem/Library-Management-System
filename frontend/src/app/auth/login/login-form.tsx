@@ -84,9 +84,9 @@ export function LoginForm({ redirectTo }: { redirectTo?: string }) {
         </form>
 
         <p className="mt-4 text-center text-sm text-muted-foreground">
-          New student?{" "}
+         Don't have any account ?{" "}
           <Link href="/auth/register" className="font-medium text-primary underline-offset-4 hover:underline">
-            Create an account
+            Register 
           </Link>
         </p>
       </CardContent>

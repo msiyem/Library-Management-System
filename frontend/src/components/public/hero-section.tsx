@@ -28,7 +28,7 @@ export function HeroSection() {
             </Link>
           </Button>
           <Button size="lg" variant="outline" asChild>
-            <Link href="/auth/register">Create a student account</Link>
+            <Link href="/auth/register">Register</Link>
           </Button>
         </div>
       </div>

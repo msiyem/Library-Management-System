@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { PageHeader } from "@/components/shared/page-header";
 import { BookFilterBar } from "@/components/books/book-filter-bar";
 import { BookGrid } from "@/components/books/book-grid";
+import { StudentBorrowButton } from "@/components/books/student-borrow-button";
 import { UrlPagination } from "@/components/shared/url-pagination";
 import { ErrorState } from "@/components/shared/error-state";
 import { getBooks } from "@/actions/book-actions";
@@ -36,7 +37,12 @@ export default async function StudentBooksPage({
         <ErrorState description={booksResult.message} />
       ) : (
         <>
-          <BookGrid books={booksResult.data.items} />
+          <BookGrid
+            books={booksResult.data.items}
+            footerFor={(book) => (
+              <StudentBorrowButton bookId={book.id} title={book.title} availableCopies={book.availableCopies} />
+            )}
+          />
           <UrlPagination meta={booksResult.data.meta} />
         </>
       )}

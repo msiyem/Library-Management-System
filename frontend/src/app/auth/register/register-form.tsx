@@ -56,7 +56,7 @@ export function RegisterForm() {
           <BookMarked className="size-6 text-primary" />
         </div>
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Create a student account</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Register</h1>
           <p className="text-sm text-muted-foreground">Register to search books and track your borrowing at {APP_NAME}</p>
         </div>
       </CardHeader>

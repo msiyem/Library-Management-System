@@ -12,6 +12,14 @@ const issueBookSchema = z.object({
   params: z.object({}).optional(),
 });
 
+const selfIssueBookSchema = z.object({
+  body: z.object({
+    book_id: z.coerce.number().int().positive("A valid book is required."),
+  }),
+  query: z.object({}).optional(),
+  params: z.object({}).optional(),
+});
+
 const returnBookSchema = z.object({
   body: z.object({}).optional(),
   query: z.object({}).optional(),
@@ -31,4 +39,4 @@ const listBorrowSchema = z.object({
   params: z.object({}).optional(),
 });
 
-module.exports = { issueBookSchema, returnBookSchema, listBorrowSchema };
+module.exports = { issueBookSchema, selfIssueBookSchema, returnBookSchema, listBorrowSchema };

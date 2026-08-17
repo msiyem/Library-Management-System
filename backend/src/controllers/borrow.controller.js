@@ -3,6 +3,8 @@ const ApiError = require("../utils/ApiError");
 const { sendResponse } = require("../utils/ApiResponse");
 const { getPagination, buildMeta } = require("../utils/pagination");
 
+const MAX_ACTIVE_BORROWS = 5;
+
 const BORROW_SELECT = `
   bt.id,
   bt.issue_date AS issueDate,
@@ -21,17 +23,30 @@ const BORROW_JOINS = `
   LEFT JOIN users l ON l.id = bt.librarian_id
 `;
 
+async function ensureStudentCanBorrow(connection, studentId) {
+  // Lock the student row to serialize simultaneous borrowing attempts by that student.
+  const [studentRows] = await connection.query(`SELECT id, role FROM users WHERE id = ? FOR UPDATE`, [studentId]);
+  if (studentRows.length === 0 || studentRows[0].role !== "student") {
+    throw ApiError.badRequest("The selected user is not a valid student.");
+  }
+
+  const [countRows] = await connection.query(
+    `SELECT COUNT(*) AS activeBorrows FROM borrow_transactions WHERE student_id = ? AND status = 'borrowed'`,
+    [studentId],
+  );
+  if (countRows[0].activeBorrows >= MAX_ACTIVE_BORROWS) {
+    throw ApiError.conflict(`A student can borrow at most ${MAX_ACTIVE_BORROWS} books at a time.`);
+  }
+}
+
 async function issueBook(req, res, next) {
   const connection = await pool.getConnection();
   try {
     const { book_id, student_id, issue_date } = req.body;
 
-    const [studentRows] = await connection.query(`SELECT id, role FROM users WHERE id = ?`, [student_id]);
-    if (studentRows.length === 0 || studentRows[0].role !== "student") {
-      throw ApiError.badRequest("The selected user is not a valid student.");
-    }
-
     await connection.beginTransaction();
+
+    await ensureStudentCanBorrow(connection, student_id);
 
     const [bookRows] = await connection.query(
       `SELECT id, available_copies FROM books WHERE id = ? FOR UPDATE`,
@@ -64,6 +79,62 @@ async function issueBook(req, res, next) {
       await connection.rollback();
     } catch (_) {
       /* connection may already be rolled back above */
+    }
+    next(error);
+  } finally {
+    connection.release();
+  }
+}
+
+async function borrowBook(req, res, next) {
+  const connection = await pool.getConnection();
+  try {
+    const { book_id } = req.body;
+
+    await connection.beginTransaction();
+
+    await ensureStudentCanBorrow(connection, req.user.id);
+
+    // Lock the book row so simultaneous requests cannot over-issue its copies.
+    const [bookRows] = await connection.query(
+      `SELECT id, available_copies FROM books WHERE id = ? FOR UPDATE`,
+      [book_id],
+    );
+    const book = bookRows[0];
+    if (!book) {
+      await connection.rollback();
+      throw ApiError.notFound("Book not found.");
+    }
+    if (book.available_copies <= 0) {
+      await connection.rollback();
+      throw ApiError.conflict("No copies of this book are currently available.");
+    }
+
+    const [activeBorrowRows] = await connection.query(
+      `SELECT id FROM borrow_transactions WHERE book_id = ? AND student_id = ? AND status = 'borrowed' LIMIT 1`,
+      [book_id, req.user.id],
+    );
+    if (activeBorrowRows.length > 0) {
+      await connection.rollback();
+      throw ApiError.conflict("You have already borrowed this book. Please return it before borrowing it again.");
+    }
+
+    const [result] = await connection.query(
+      `INSERT INTO borrow_transactions (book_id, student_id, issue_date, status)
+       VALUES (?, ?, CURDATE(), 'borrowed')`,
+      [book_id, req.user.id],
+    );
+    await connection.query(`UPDATE books SET available_copies = available_copies - 1 WHERE id = ?`, [book_id]);
+
+    await connection.commit();
+
+    const [rows] = await pool.query(`SELECT ${BORROW_SELECT} ${BORROW_JOINS} WHERE bt.id = ?`, [result.insertId]);
+    sendResponse(res, 201, rows[0], "Book borrowed successfully");
+  } catch (error) {
+    try {
+      await connection.rollback();
+    } catch (_) {
+      /* transaction may already be rolled back above */
     }
     next(error);
   } finally {
@@ -217,4 +288,4 @@ async function getStudentHistory(req, res, next) {
   }
 }
 
-module.exports = { issueBook, returnBook, listBorrows, myBorrows, getStudentHistory };
+module.exports = { issueBook, borrowBook, returnBook, listBorrows, myBorrows, getStudentHistory };
