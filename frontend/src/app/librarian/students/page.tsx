@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/table";
 import { initials } from "@/lib/utils";
 import { getStudents } from "./actions";
+import { StudentCsvUploadButton } from "./student-csv-upload-button";
 
 export const metadata: Metadata = { title: "Students" };
 
@@ -26,11 +27,17 @@ export default async function LibrarianStudentsPage({
   const { search, page } = await searchParams;
   const result = await getStudents({ search, page: page ? Number(page) : 1, limit: 15 });
 
+
+
   return (
     <div className="space-y-6">
       <PageHeader title="Students" description="Browse students and view their borrowing history." />
 
       <EntitySearchBar placeholder="Search by name or email..." />
+
+      <div className="flex justify-end">
+        <StudentCsvUploadButton />
+      </div>
 
       {!result.success || !result.data ? (
         <ErrorState description={result.message} />

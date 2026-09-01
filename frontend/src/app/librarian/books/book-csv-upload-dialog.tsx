@@ -1,0 +1,194 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { Loader2, Upload, FileSpreadsheet, X } from "lucide-react";
+import { toast } from "sonner";
+
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+
+interface BookCsvUploadDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+export function BookCsvUploadDialog({
+  open,
+  onOpenChange,
+}: BookCsvUploadDialogProps) {
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const [file, setFile] = useState<File | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selectedFile = e.target.files?.[0];
+
+    if (!selectedFile) return;
+
+    if (!selectedFile.name.toLowerCase().endsWith(".csv")) {
+      toast.error("Please select a CSV file.");
+      e.target.value = "";
+      return;
+    }
+
+    setFile(selectedFile);
+  };
+
+  const removeFile = () => {
+    setFile(null);
+
+    if (fileRef.current) {
+      fileRef.current.value = "";
+    }
+  };
+
+  const handleCreateBooks = async () => {
+    if (!file) {
+      toast.error("Please select a CSV file.");
+      return;
+    }
+
+    setCreating(true);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+
+      // TODO: Call your CSV import action here.
+      // const result = await createBooksFromCsvAction(formData);
+
+      console.log("CSV file:", file);
+      console.log("FormData:", formData);
+
+      toast.success("CSV file uploaded successfully.");
+
+      removeFile();
+      onOpenChange(false);
+    } catch (error) {
+      console.error("CSV upload failed:", error);
+
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Failed to upload CSV file.",
+      );
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleOpenChange = (value: boolean) => {
+    if (!value && !creating) {
+      removeFile();
+    }
+
+    onOpenChange(value);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="w-[calc(100%-2rem)] max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <FileSpreadsheet className="size-5" />
+            Add Books from CSV
+          </DialogTitle>
+
+          <DialogDescription>
+            Upload a CSV file to add multiple books to the catalog.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="py-4">
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="hidden"
+            onChange={handleFileChange}
+          />
+
+          {!file ? (
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="flex w-full flex-col items-center justify-center rounded-lg border-2 border-dashed p-8 text-center transition-colors hover:bg-muted/50"
+            >
+              <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-muted">
+                <Upload className="size-5 text-muted-foreground" />
+              </div>
+
+              <p className="text-sm font-medium">
+                Click to upload CSV file
+              </p>
+
+              <p className="mt-1 text-xs text-muted-foreground">
+                Only .csv files are supported
+              </p>
+            </button>
+          ) : (
+            <div className="flex items-center justify-between rounded-lg border bg-muted/40 p-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-background">
+                  <FileSpreadsheet className="size-5" />
+                </div>
+
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">
+                    {file.name}
+                  </p>
+
+                  <p className="text-xs text-muted-foreground">
+                    {(file.size / 1024).toFixed(1)} KB
+                  </p>
+                </div>
+              </div>
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8 shrink-0"
+                onClick={removeFile}
+                disabled={creating}
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+          )}
+        </div>
+
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => handleOpenChange(false)}
+            disabled={creating}
+          >
+            Cancel
+          </Button>
+
+          <Button
+            type="button"
+            onClick={handleCreateBooks}
+            disabled={!file || creating}
+          >
+            {creating && (
+              <Loader2 className="mr-2 size-4 animate-spin" />
+            )}
+
+            {creating ? "Creating..." : "Create Books"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -23,6 +23,7 @@ import type { BookResponse } from "@/types/book";
 import type { CategoryResponse } from "@/types/category";
 import type { PublisherResponse } from "@/types/publisher";
 import type { AuthorResponse } from "@/types/author";
+import { BookCsvUploadDialog } from "./book-csv-upload-dialog";
 
 interface BookManagementTableProps {
   books: BookResponse[];
@@ -34,11 +35,17 @@ interface BookManagementTableProps {
 export function BookManagementTable({ books, categories, publishers, authors }: BookManagementTableProps) {
   const router = useRouter();
   const [formOpen, setFormOpen] = useState(false);
+  const [csvOpen, setCsvOpen] = useState(false);
   const [editing, setEditing] = useState<BookResponse | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BookResponse | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const openCreate = () => {
+    setEditing(null);
+    setFormOpen(true);
+  };
+
+  const openCreate2 = () => {
     setEditing(null);
     setFormOpen(true);
   };
@@ -70,7 +77,12 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        <Button className="gap-1.5" onClick={() => setCsvOpen(true)}>
+          <Plus className="size-4" />
+          Add Book from CSV
+        </Button>
+
         <Button className="gap-1.5" onClick={openCreate}>
           <Plus className="size-4" />
           Add Book
@@ -158,6 +170,11 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
           authors={authors}
         />
       )}
+
+      <BookCsvUploadDialog
+        open={csvOpen}
+        onOpenChange={setCsvOpen}
+      />
 
       <ConfirmDialog
         open={!!deleteTarget}
