@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -47,7 +46,6 @@ interface FormState {
   publisherId: string;
   publisherName: string;
 
-  date: string;
   edition: string;
   volume: string;
   language: string;
@@ -62,7 +60,7 @@ interface FormState {
   source: string;
 
   callNumber: string;
-  shelfNumber: string;
+  accNo: string;
   remark: string;
 
   totalCopies: string;
@@ -82,7 +80,6 @@ const emptyForm: FormState = {
   publisherId: "",
   publisherName: "",
 
-  date: "",
   edition: "",
   volume: "",
   language: "English",
@@ -97,7 +94,7 @@ const emptyForm: FormState = {
   source: "",
 
   callNumber: "",
-  shelfNumber: "",
+  accNo: "",
   remark: "",
 
   totalCopies: "1",
@@ -108,32 +105,6 @@ const emptyForm: FormState = {
 /* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
 
-function normalizeDate(value?: string | null) {
-  if (!value) return "";
-
-  // Already in YYYY-MM-DD format
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return value;
-  }
-
-  // Convert DD.MM.YYYY -> YYYY-MM-DD
-  const match = value.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
-
-  if (match) {
-    const [, day, month, year] = match;
-    return `${year}-${month}-${day}`;
-  }
-
-  // Try normal Date parsing
-  const date = new Date(value);
-
-  if (!Number.isNaN(date.getTime())) {
-    return date.toISOString().split("T")[0];
-  }
-
-  return value;
-}
-
 function getInitialForm(
   book: BookResponse | null,
   categories: CategoryResponse[],
@@ -141,7 +112,7 @@ function getInitialForm(
   authors: AuthorResponse[],
 ): FormState {
   if (!book) {
-    return emptyForm;
+    return { ...emptyForm };
   }
 
   const author = authors.find(
@@ -156,10 +127,7 @@ function getInitialForm(
     (item) => String(item.id) === String(book.publisherId),
   );
 
-  // Some fields may not exist yet in the current BookResponse type.
-  // The casts allow the form to work while the backend/type is being updated.
   const bookData = book as BookResponse & {
-    date?: string | null;
     volume?: string | number | null;
     publicationPlace?: string | null;
     publicationYear?: string | number | null;
@@ -170,6 +138,7 @@ function getInitialForm(
     source?: string | null;
     callNumber?: string | null;
     remark?: string | null;
+    accNo?: string | null;
   };
 
   return {
@@ -185,20 +154,23 @@ function getInitialForm(
     publisherId: book.publisherId ? String(book.publisherId) : "",
     publisherName: publisher?.name ?? "",
 
-    date: normalizeDate(bookData.date),
     edition: book.edition ?? "",
+
     volume:
       bookData.volume !== null && bookData.volume !== undefined
         ? String(bookData.volume)
         : "",
+
     language: book.language ?? "English",
 
     publicationPlace: bookData.publicationPlace ?? "",
+
     publicationYear:
       bookData.publicationYear !== null &&
       bookData.publicationYear !== undefined
         ? String(bookData.publicationYear)
         : "",
+
     binding: bookData.binding ?? "",
     pages: bookData.pages ?? "",
 
@@ -206,14 +178,18 @@ function getInitialForm(
       bookData.price !== null && bookData.price !== undefined
         ? String(bookData.price)
         : "",
+
     billDetails: bookData.billDetails ?? "",
     source: bookData.source ?? "",
 
     callNumber: bookData.callNumber ?? "",
-    shelfNumber: book.shelfNumber ?? "",
+
+    accNo: bookData.accNo ?? "",
+
     remark: bookData.remark ?? "",
 
     totalCopies: String(book.totalCopies ?? 1),
+
     description: book.description ?? "",
   };
 }
@@ -254,16 +230,22 @@ function SearchableInput({
     }
 
     return options
-      .filter((option) => option.label.toLowerCase().includes(search))
+      .filter((option) =>
+        option.label.toLowerCase().includes(search),
+      )
       .slice(0, 8);
   }, [options, value]);
 
   const showSuggestions =
-    focused && filteredOptions.length > 0 && value.trim().length > 0;
+    focused &&
+    filteredOptions.length > 0 &&
+    value.trim().length > 0;
 
   return (
     <div className="relative">
-      <label className="mb-1 block text-sm font-medium">{label}</label>
+      <label className="mb-1 block text-sm font-medium">
+        {label}
+      </label>
 
       <div className="relative">
         <input
@@ -272,7 +254,6 @@ function SearchableInput({
           onChange={(event) => onChange(event.target.value)}
           onFocus={() => setFocused(true)}
           onBlur={() => {
-            // Small delay so clicking a suggestion works.
             setTimeout(() => setFocused(false), 150);
           }}
           className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 pr-9 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20"
@@ -290,6 +271,7 @@ function SearchableInput({
               className="flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground"
               onMouseDown={(event) => {
                 event.preventDefault();
+
                 onSelect(option);
                 setFocused(false);
               }}
@@ -302,7 +284,9 @@ function SearchableInput({
                 }`}
               />
 
-              <span className="truncate">{option.label}</span>
+              <span className="truncate">
+                {option.label}
+              </span>
             </button>
           ))}
         </div>
@@ -327,13 +311,19 @@ export function BookFormDialog({
   const coverRef = useRef<HTMLInputElement>(null);
 
   const [form, setForm] = useState<FormState>(() =>
-    getInitialForm(book, categories, publishers, authors),
+    getInitialForm(
+      book,
+      categories,
+      publishers,
+      authors,
+    ),
   );
 
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
   const isEditing = !!book;
+
   const existingCover = assetUrl(book?.coverImage);
 
   /* ------------------------------------------------------------------------ */
@@ -342,29 +332,49 @@ export function BookFormDialog({
 
   useEffect(() => {
     if (open) {
-      setForm(getInitialForm(book, categories, publishers, authors));
+      setForm(
+        getInitialForm(
+          book,
+          categories,
+          publishers,
+          authors,
+        ),
+      );
+
       setCoverFile(null);
     }
-  }, [open, book, categories, publishers, authors]);
+  }, [
+    open,
+    book,
+    categories,
+    publishers,
+    authors,
+  ]);
 
   /* ------------------------------------------------------------------------ */
   /* Search options                                                           */
   /* ------------------------------------------------------------------------ */
 
-  const authorOptions: SearchOption[] = authors.map((author) => ({
-    id: String(author.id),
-    label: author.name,
-  }));
+  const authorOptions: SearchOption[] = authors.map(
+    (author) => ({
+      id: String(author.id),
+      label: author.name,
+    }),
+  );
 
-  const categoryOptions: SearchOption[] = categories.map((category) => ({
-    id: String(category.id),
-    label: category.name,
-  }));
+  const categoryOptions: SearchOption[] = categories.map(
+    (category) => ({
+      id: String(category.id),
+      label: category.name,
+    }),
+  );
 
-  const publisherOptions: SearchOption[] = publishers.map((publisher) => ({
-    id: String(publisher.id),
-    label: publisher.name,
-  }));
+  const publisherOptions: SearchOption[] = publishers.map(
+    (publisher) => ({
+      id: String(publisher.id),
+      label: publisher.name,
+    }),
+  );
 
   /* ------------------------------------------------------------------------ */
   /* Update helper                                                            */
@@ -381,12 +391,22 @@ export function BookFormDialog({
   };
 
   /* ------------------------------------------------------------------------ */
-  /* Save                                                                      */
+  /* Save                                                                     */
   /* ------------------------------------------------------------------------ */
 
   const handleSave = async () => {
     if (!form.isbn.trim() || !form.title.trim()) {
       toast.error("ISBN and title are required.");
+      return;
+    }
+
+    if (
+      form.accNo &&
+      !/^\d{7}$/.test(form.accNo)
+    ) {
+      toast.error(
+        "Accession number must be exactly 7 digits.",
+      );
       return;
     }
 
@@ -396,40 +416,63 @@ export function BookFormDialog({
       const formData = new FormData();
 
       /* Basic information */
+
       if (!isEditing) {
-        formData.append("isbn", form.isbn.trim());
+        formData.append(
+          "isbn",
+          form.isbn.trim(),
+        );
       }
 
-      formData.append("title", form.title.trim());
+      formData.append(
+        "title",
+        form.title.trim(),
+      );
 
       /* Relationships */
+
       if (form.authorId) {
-        formData.append("author_id", form.authorId);
+        formData.append(
+          "author_id",
+          form.authorId,
+        );
       }
 
       if (form.publisherId) {
-        formData.append("publisher_id", form.publisherId);
+        formData.append(
+          "publisher_id",
+          form.publisherId,
+        );
       }
 
       if (form.categoryId) {
-        formData.append("category_id", form.categoryId);
+        formData.append(
+          "category_id",
+          form.categoryId,
+        );
       }
 
       /* Bibliographic information */
-      if (form.date) {
-        formData.append("date", form.date);
-      }
 
       if (form.edition.trim()) {
-        formData.append("edition", form.edition.trim());
+        formData.append(
+          "edition",
+          form.edition.trim(),
+        );
       }
 
       if (form.volume.trim()) {
-        formData.append("volume", form.volume.trim());
+        formData.append(
+          "volume",
+          form.volume.trim(),
+        );
       }
 
       if (form.language.trim()) {
-        formData.append("language", form.language.trim());
+        formData.append(
+          "language",
+          form.language.trim(),
+        );
       }
 
       if (form.publicationPlace.trim()) {
@@ -447,57 +490,104 @@ export function BookFormDialog({
       }
 
       if (form.binding.trim()) {
-        formData.append("binding", form.binding.trim());
+        formData.append(
+          "binding",
+          form.binding.trim(),
+        );
       }
 
       if (form.pages.trim()) {
-        formData.append("pages", form.pages.trim());
+        formData.append(
+          "pages",
+          form.pages.trim(),
+        );
       }
 
       /* Financial / source information */
+
       if (form.price.trim()) {
-        formData.append("price", form.price.trim());
+        formData.append(
+          "price",
+          form.price.trim(),
+        );
       }
 
       if (form.billDetails.trim()) {
-        formData.append("bill_details", form.billDetails.trim());
+        formData.append(
+          "bill_details",
+          form.billDetails.trim(),
+        );
       }
 
       if (form.source.trim()) {
-        formData.append("source", form.source.trim());
+        formData.append(
+          "source",
+          form.source.trim(),
+        );
       }
 
       /* Library information */
+
       if (form.callNumber.trim()) {
-        formData.append("call_number", form.callNumber.trim());
+        formData.append(
+          "call_number",
+          form.callNumber.trim(),
+        );
       }
 
-      if (form.shelfNumber.trim()) {
-        formData.append("shelf_number", form.shelfNumber.trim());
+      if (form.accNo.trim()) {
+        formData.append(
+          "acc_no",
+          form.accNo.trim(),
+        );
+      }
+
+      if (form.totalCopies.trim()) {
+        formData.append(
+          "total_copies",
+          form.totalCopies.trim(),
+        );
       }
 
       if (form.remark.trim()) {
-        formData.append("remark", form.remark.trim());
+        formData.append(
+          "remark",
+          form.remark.trim(),
+        );
       }
-
-      /* Existing book fields */
-      formData.append("total_copies", form.totalCopies || "1");
 
       if (form.description.trim()) {
-        formData.append("description", form.description.trim());
+        formData.append(
+          "description",
+          form.description.trim(),
+        );
       }
+
+      /* Book cover */
 
       if (coverFile) {
-        formData.append("cover_image", coverFile);
+        formData.append(
+          "cover_image",
+          coverFile,
+        );
       }
 
+      /* API action */
+
       const result = isEditing
-        ? await updateBookAction(book.id, formData)
+        ? await updateBookAction(
+            book.id,
+            formData,
+          )
         : await createBookAction(formData);
 
       if (result.success) {
         toast.success(
-          `Book ${isEditing ? "updated" : "created"} successfully.`,
+          `Book ${
+            isEditing
+              ? "updated"
+              : "created"
+          } successfully.`,
         );
 
         onOpenChange(false);
@@ -505,11 +595,18 @@ export function BookFormDialog({
       } else {
         toast.error(
           result.message ||
-            `Failed to ${isEditing ? "update" : "create"} book.`,
+            `Failed to ${
+              isEditing
+                ? "update"
+                : "create"
+            } book.`,
         );
       }
     } catch (error) {
-      console.error("Unexpected error while saving book:", error);
+      console.error(
+        "Unexpected error while saving book:",
+        error,
+      );
 
       toast.error(
         error instanceof Error
@@ -522,7 +619,7 @@ export function BookFormDialog({
   };
 
   /* ------------------------------------------------------------------------ */
-  /* Cover preview                                                             */
+  /* Cover preview                                                            */
   /* ------------------------------------------------------------------------ */
 
   const coverPreview = coverFile
@@ -530,135 +627,235 @@ export function BookFormDialog({
     : existingCover;
 
   /* ------------------------------------------------------------------------ */
-  /* UI                                                                        */
+  /* UI                                                                       */
   /* ------------------------------------------------------------------------ */
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full sm:max-w-xl">
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+    >
+      <SheetContent
+        side="right"
+        className="w-full sm:max-w-xl"
+      >
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2">
             <BookOpen className="size-5" />
-            {isEditing ? "Edit Book" : "Add Book"}
+
+            {isEditing
+              ? "Edit Book"
+              : "Add Book"}
           </SheetTitle>
         </SheetHeader>
 
         <ScrollArea className="min-h-0 flex-1 px-4">
           <div className="grid gap-5 pb-6">
-            {/* ---------------------------------------------------------------- */}
-            {/* Basic Information                                                 */}
-            {/* ---------------------------------------------------------------- */}
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            {/* ============================================================ */}
+            {/* ISBN / CALL NUMBER / ACCESSION NUMBER                        */}
+            {/* ============================================================ */}
+
+            <div className="grid gap-4 sm:grid-cols-3">
               <TextInput
                 id="isbn"
                 label="ISBN"
                 required
                 disabled={isEditing}
                 value={form.isbn}
-                onChange={(value) => updateField("isbn", value)}
+                onChange={(value) =>
+                  updateField(
+                    "isbn",
+                    value,
+                  )
+                }
               />
 
               <TextInput
-                id="date"
-                label="Date"
-                type="date"
-                value={form.date}
-                onChange={(value) => updateField("date", value)}
+                id="callNumber"
+                label="Call Number"
+                value={form.callNumber}
+                onChange={(value) =>
+                  updateField(
+                    "callNumber",
+                    value,
+                  )
+                }
+              />
+
+              <TextInput
+                id="accNo"
+                label="Accession No."
+                placeholder="e.g. 2022831"
+                value={form.accNo}
+                onChange={(value) =>
+                  updateField(
+                    "accNo",
+                    value
+                      .replace(/\D/g, "")
+                      .slice(0, 7),
+                  )
+                }
               />
             </div>
 
-            <TextInput
-              id="title"
-              label="Title"
-              required
-              value={form.title}
-              onChange={(value) => updateField("title", value)}
-            />
+            {/* ============================================================ */}
+            {/* TITLE / AUTHOR                                                */}
+            {/* ============================================================ */}
 
-            {/* ---------------------------------------------------------------- */}
-            {/* Author / Category / Publisher                                    */}
-            {/* ---------------------------------------------------------------- */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextInput
+                id="title"
+                label="Title"
+                required
+                value={form.title}
+                onChange={(value) =>
+                  updateField(
+                    "title",
+                    value,
+                  )
+                }
+              />
 
-            <div className="grid gap-4">
               <SearchableInput
                 label="Author / Editor"
                 placeholder="Search author or editor..."
                 value={form.authorName}
                 options={authorOptions}
                 onChange={(value) => {
-                  updateField("authorName", value);
-                  updateField("authorId", "");
+                  updateField(
+                    "authorName",
+                    value,
+                  );
+
+                  updateField(
+                    "authorId",
+                    "",
+                  );
                 }}
                 onSelect={(option) => {
-                  updateField("authorName", option.label);
-                  updateField("authorId", option.id);
+                  updateField(
+                    "authorName",
+                    option.label,
+                  );
+
+                  updateField(
+                    "authorId",
+                    option.id,
+                  );
+                }}
+              />
+            </div>
+
+            {/* ============================================================ */}
+            {/* CATEGORY / PUBLISHER                                          */}
+            {/* ============================================================ */}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SearchableInput
+                label="Category"
+                placeholder="Search category..."
+                value={form.categoryName}
+                options={categoryOptions}
+                onChange={(value) => {
+                  updateField(
+                    "categoryName",
+                    value,
+                  );
+
+                  updateField(
+                    "categoryId",
+                    "",
+                  );
+                }}
+                onSelect={(option) => {
+                  updateField(
+                    "categoryName",
+                    option.label,
+                  );
+
+                  updateField(
+                    "categoryId",
+                    option.id,
+                  );
                 }}
               />
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <SearchableInput
-                  label="Category"
-                  placeholder="Search category..."
-                  value={form.categoryName}
-                  options={categoryOptions}
-                  onChange={(value) => {
-                    updateField("categoryName", value);
-                    updateField("categoryId", "");
-                  }}
-                  onSelect={(option) => {
-                    updateField("categoryName", option.label);
-                    updateField("categoryId", option.id);
-                  }}
-                />
+              <SearchableInput
+                label="Publisher"
+                placeholder="Search publisher..."
+                value={form.publisherName}
+                options={publisherOptions}
+                onChange={(value) => {
+                  updateField(
+                    "publisherName",
+                    value,
+                  );
 
-                <SearchableInput
-                  label="Publisher"
-                  placeholder="Search publisher..."
-                  value={form.publisherName}
-                  options={publisherOptions}
-                  onChange={(value) => {
-                    updateField("publisherName", value);
-                    updateField("publisherId", "");
-                  }}
-                  onSelect={(option) => {
-                    updateField("publisherName", option.label);
-                    updateField("publisherId", option.id);
-                  }}
-                />
-              </div>
+                  updateField(
+                    "publisherId",
+                    "",
+                  );
+                }}
+                onSelect={(option) => {
+                  updateField(
+                    "publisherName",
+                    option.label,
+                  );
+
+                  updateField(
+                    "publisherId",
+                    option.id,
+                  );
+                }}
+              />
             </div>
 
-            {/* ---------------------------------------------------------------- */}
-            {/* Edition / Volume / Language                                      */}
-            {/* ---------------------------------------------------------------- */}
+            {/* ============================================================ */}
+            {/* EDITION / VOLUME / LANGUAGE                                   */}
+            {/* ============================================================ */}
 
             <div className="grid gap-4 sm:grid-cols-3">
               <TextInput
                 id="edition"
                 label="Edition"
                 value={form.edition}
-                onChange={(value) => updateField("edition", value)}
+                onChange={(value) =>
+                  updateField(
+                    "edition",
+                    value,
+                  )
+                }
               />
 
               <TextInput
                 id="volume"
                 label="Volume"
                 value={form.volume}
-                onChange={(value) => updateField("volume", value)}
+                onChange={(value) =>
+                  updateField(
+                    "volume",
+                    value,
+                  )
+                }
               />
 
               <TextInput
                 id="language"
                 label="Language"
                 value={form.language}
-                onChange={(value) => updateField("language", value)}
+                onChange={(value) =>
+                  updateField(
+                    "language",
+                    value,
+                  )
+                }
               />
             </div>
 
-            {/* ---------------------------------------------------------------- */}
-            {/* Publication Information                                           */}
-            {/* ---------------------------------------------------------------- */}
+            {/* ============================================================ */}
+            {/* PUBLICATION PLACE / YEAR                                     */}
+            {/* ============================================================ */}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <TextInput
@@ -666,7 +863,10 @@ export function BookFormDialog({
                 label="Publication Place"
                 value={form.publicationPlace}
                 onChange={(value) =>
-                  updateField("publicationPlace", value)
+                  updateField(
+                    "publicationPlace",
+                    value,
+                  )
                 }
               />
 
@@ -675,10 +875,17 @@ export function BookFormDialog({
                 label="Publication Year"
                 value={form.publicationYear}
                 onChange={(value) =>
-                  updateField("publicationYear", value)
+                  updateField(
+                    "publicationYear",
+                    value,
+                  )
                 }
               />
             </div>
+
+            {/* ============================================================ */}
+            {/* BINDING / PAGES                                               */}
+            {/* ============================================================ */}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <TextInput
@@ -686,7 +893,12 @@ export function BookFormDialog({
                 label="Binding"
                 placeholder="e.g. HB, Paperback"
                 value={form.binding}
-                onChange={(value) => updateField("binding", value)}
+                onChange={(value) =>
+                  updateField(
+                    "binding",
+                    value,
+                  )
+                }
               />
 
               <TextInput
@@ -694,20 +906,30 @@ export function BookFormDialog({
                 label="Pages"
                 placeholder="e.g. 320, xvi + 407 p."
                 value={form.pages}
-                onChange={(value) => updateField("pages", value)}
+                onChange={(value) =>
+                  updateField(
+                    "pages",
+                    value,
+                  )
+                }
               />
             </div>
 
-            {/* ---------------------------------------------------------------- */}
-            {/* Price / Bill / Source                                             */}
-            {/* ---------------------------------------------------------------- */}
+            {/* ============================================================ */}
+            {/* PRICE / BILL DETAILS                                          */}
+            {/* ============================================================ */}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <TextInput
                 id="price"
                 label="Price"
                 value={form.price}
-                onChange={(value) => updateField("price", value)}
+                onChange={(value) =>
+                  updateField(
+                    "price",
+                    value,
+                  )
+                }
               />
 
               <TextInput
@@ -715,72 +937,83 @@ export function BookFormDialog({
                 label="Bill Details"
                 value={form.billDetails}
                 onChange={(value) =>
-                  updateField("billDetails", value)
+                  updateField(
+                    "billDetails",
+                    value,
+                  )
                 }
               />
             </div>
 
-            <TextInput
-              id="source"
-              label="Source"
-              value={form.source}
-              onChange={(value) => updateField("source", value)}
-            />
-
-            {/* ---------------------------------------------------------------- */}
-            {/* Library Information                                               */}
-            {/* ---------------------------------------------------------------- */}
+            {/* ============================================================ */}
+            {/* SOURCE / TOTAL COPIES                                         */}
+            {/* ============================================================ */}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <TextInput
-                id="callNumber"
-                label="Call Number"
-                value={form.callNumber}
-                onChange={(value) => updateField("callNumber", value)}
+                id="source"
+                label="Source"
+                value={form.source}
+                onChange={(value) =>
+                  updateField(
+                    "source",
+                    value,
+                  )
+                }
               />
 
               <TextInput
-                id="shelfNumber"
-                label="Shelf Number"
-                value={form.shelfNumber}
+                id="totalCopies"
+                label="Total Copies"
+                type="number"
+                required
+                value={form.totalCopies}
                 onChange={(value) =>
-                  updateField("shelfNumber", value)
+                  updateField(
+                    "totalCopies",
+                    value,
+                  )
                 }
               />
             </div>
 
-            <TextInput
-              id="totalCopies"
-              label="Total Copies"
-              type="number"
-              required
-              value={form.totalCopies}
-              onChange={(value) => updateField("totalCopies", value)}
-            />
-
-            {/* ---------------------------------------------------------------- */}
-            {/* Remark / Description                                              */}
-            {/* ---------------------------------------------------------------- */}
+            {/* ============================================================ */}
+            {/* REMARK                                                        */}
+            {/* ============================================================ */}
 
             <TextInput
               id="remark"
               label="Remark"
               textArea
               value={form.remark}
-              onChange={(value) => updateField("remark", value)}
+              onChange={(value) =>
+                updateField(
+                  "remark",
+                  value,
+                )
+              }
             />
+
+            {/* ============================================================ */}
+            {/* DESCRIPTION                                                    */}
+            {/* ============================================================ */}
 
             <TextInput
               id="description"
               label="Description"
               textArea
               value={form.description}
-              onChange={(value) => updateField("description", value)}
+              onChange={(value) =>
+                updateField(
+                  "description",
+                  value,
+                )
+              }
             />
 
-            {/* ---------------------------------------------------------------- */}
-            {/* Book Cover                                                        */}
-            {/* ---------------------------------------------------------------- */}
+            {/* ============================================================ */}
+            {/* BOOK COVER                                                     */}
+            {/* ============================================================ */}
 
             <div>
               <label className="mb-1 block text-sm font-medium">
@@ -801,7 +1034,9 @@ export function BookFormDialog({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => coverRef.current?.click()}
+                  onClick={() =>
+                    coverRef.current?.click()
+                  }
                 >
                   {coverFile
                     ? coverFile.name
@@ -817,28 +1052,38 @@ export function BookFormDialog({
                 accept="image/jpeg,image/png,image/webp"
                 className="hidden"
                 onChange={(event) =>
-                  setCoverFile(event.target.files?.[0] ?? null)
+                  setCoverFile(
+                    event.target.files?.[0] ??
+                      null,
+                  )
                 }
               />
             </div>
           </div>
         </ScrollArea>
 
-        {/* -------------------------------------------------------------------- */}
-        {/* Footer                                                               */}
-        {/* -------------------------------------------------------------------- */}
+        {/* ================================================================ */}
+        {/* FOOTER                                                           */}
+        {/* ================================================================ */}
 
         <SheetFooter>
           <Button
             variant="outline"
-            onClick={() => onOpenChange(false)}
+            onClick={() =>
+              onOpenChange(false)
+            }
             disabled={saving}
           >
             Cancel
           </Button>
 
-          <Button onClick={handleSave} disabled={saving}>
-            {saving && <Loader2 className="size-4 animate-spin" />}
+          <Button
+            onClick={handleSave}
+            disabled={saving}
+          >
+            {saving && (
+              <Loader2 className="size-4 animate-spin" />
+            )}
 
             {saving
               ? "Saving..."
@@ -851,4 +1096,3 @@ export function BookFormDialog({
     </Sheet>
   );
 }
-
