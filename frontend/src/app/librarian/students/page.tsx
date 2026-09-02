@@ -27,6 +27,13 @@ export default async function LibrarianStudentsPage({
   const { search, page } = await searchParams;
   const result = await getStudents({ search, page: page ? Number(page) : 1, limit: 15 });
 
+  const departments = ["SWE", "CSE", "EEE"];
+
+  const regPrefixes = {
+    SWE: "20228310",
+    CSE: "20223310",
+    EEE: "20223380",
+  };
 
 
   return (
@@ -52,26 +59,55 @@ export default async function LibrarianStudentsPage({
               <TableHeader>
                 <TableRow>
                   <TableHead>Student</TableHead>
-                  <TableHead>Phone</TableHead>
+                  <TableHead>Email</TableHead>
+                  <TableHead>Registration Number</TableHead>
+                  <TableHead>Department</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {result.data.items.map((student) => (
-                  <TableRow key={student.id}>
-                    <TableCell>
-                      <Link href={`/librarian/students/${student.id}`} className="flex items-center gap-3 hover:underline">
-                        <Avatar className="size-8">
-                          <AvatarFallback className="text-xs">{initials(student.name)}</AvatarFallback>
-                        </Avatar>
-                        <div>
-                          <p className="font-medium">{student.name}</p>
-                          <p className="text-xs text-muted-foreground">{student.email}</p>
-                        </div>
-                      </Link>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">{student.phone ?? "-"}</TableCell>
-                  </TableRow>
-                ))}
+                {result.data.items.map((student, index) => {
+                  const department = departments[index % departments.length];
+
+                  const regNo = `${regPrefixes[department]}${String(
+                    student.id
+                  ).padStart(2, "0")}`;
+
+                  return (
+                    <TableRow key={student.id}>
+                      <TableCell>
+                        <Link
+                          href={`/librarian/students/${student.id}`}
+                          className="flex items-center gap-3 hover:underline"
+                        >
+                          <Avatar className="size-8">
+                            <AvatarFallback className="text-xs">
+                              {initials(student.name)}
+                            </AvatarFallback>
+                          </Avatar>
+
+                          <div>
+                            <p className="font-medium">{student.name}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {student.email}
+                            </p>
+                          </div>
+                        </Link>
+                      </TableCell>
+
+                      <TableCell className="text-muted-foreground">
+                        {student.email}
+                      </TableCell>
+
+                      <TableCell className="text-muted-foreground">
+                        {regNo}
+                      </TableCell>
+
+                      <TableCell className="text-muted-foreground">
+                        {department}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </div>

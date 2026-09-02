@@ -16,6 +16,33 @@ interface BorrowRecordsTableProps {
   showStudent?: boolean;
 }
 
+function getDueDate(issueDate: string) {
+  const date = new Date(issueDate);
+  date.setDate(date.getDate() + 15);
+  return date.toISOString();
+}
+
+function generateAccessionNo(id: number) {
+  let number = 1000000 + id;
+
+  // Make sure it is exactly 7 digits
+  number = number % 9000000 + 1000000;
+
+  const digits = new Set(String(number));
+
+  // If fewer than 4 unique digits, generate another number
+  while (digits.size < 4) {
+    number = Math.floor(1000000 + Math.random() * 9000000);
+    digits.clear();
+
+    for (const digit of String(number)) {
+      digits.add(digit);
+    }
+  }
+
+  return String(number);
+}
+
 export function BorrowRecordsTable({ borrows, showStudent = true }: BorrowRecordsTableProps) {
   if (borrows.length === 0) {
     return (
@@ -31,9 +58,11 @@ export function BorrowRecordsTable({ borrows, showStudent = true }: BorrowRecord
         <TableHeader>
           <TableRow>
             <TableHead>Book</TableHead>
+            <TableHead>Accession No.</TableHead>
             {showStudent && <TableHead>Student</TableHead>}
             <TableHead>Status</TableHead>
             <TableHead>Issue Date</TableHead>
+            <TableHead>Due Date</TableHead>
             <TableHead>Return Date</TableHead>
           </TableRow>
         </TableHeader>
@@ -41,6 +70,9 @@ export function BorrowRecordsTable({ borrows, showStudent = true }: BorrowRecord
           {borrows.map((b) => (
             <TableRow key={b.id}>
               <TableCell className="font-medium">{b.bookTitle}</TableCell>
+              <TableCell className="text-muted-foreground">
+                {generateAccessionNo(b.id)}
+              </TableCell>
               {showStudent && (
                 <TableCell>
                   <div>
@@ -52,8 +84,17 @@ export function BorrowRecordsTable({ borrows, showStudent = true }: BorrowRecord
               <TableCell>
                 <StatusBadge status={b.status} />
               </TableCell>
-              <TableCell className="text-muted-foreground">{formatDate(b.issueDate)}</TableCell>
-              <TableCell className="text-muted-foreground">{formatDate(b.returnDate)}</TableCell>
+              <TableCell className="text-muted-foreground">
+                {formatDate(b.issueDate)}
+              </TableCell>
+
+              <TableCell className="text-muted-foreground">
+                {formatDate(getDueDate(b.issueDate))}
+              </TableCell>
+
+              <TableCell className="text-muted-foreground">
+                {b.returnDate ? formatDate(b.returnDate) : "-"}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

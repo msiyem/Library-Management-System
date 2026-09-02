@@ -9,9 +9,9 @@ export const librarianNavSections: NavSection[] = [
     label: "Catalog",
     items: [
       { title: "Books", url: "/librarian/books", icon: "BookOpen" },
-      { title: "Categories", url: "/librarian/categories", icon: "Tags" },
-      { title: "Authors", url: "/librarian/authors", icon: "UserSquare2" },
-      { title: "Publishers", url: "/librarian/publishers", icon: "Building2" },
+      // { title: "Categories", url: "/librarian/categories", icon: "Tags" },
+      // { title: "Authors", url: "/librarian/authors", icon: "UserSquare2" },
+      // { title: "Publishers", url: "/librarian/publishers", icon: "Building2" },
     ],
   },
   {
