@@ -9,6 +9,7 @@ export const studentNavSections: NavSection[] = [
     label: "Library",
     items: [
       { title: "Search Books", url: "/student/books", icon: "BookOpen" },
+      { title: "My Borrow Requests", url: "/student/requests", icon: "ClipboardList" },
       { title: "My Borrows", url: "/student/borrows", icon: "ClipboardList" },
     ],
   },

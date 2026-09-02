@@ -23,6 +23,26 @@ const BORROW_JOINS = `
   LEFT JOIN users l ON l.id = bt.librarian_id
 `;
 
+const REQUEST_SELECT = `
+  br.id,
+  br.status,
+  br.created_at AS requestedAt,
+  br.approved_at AS approvedAt,
+  br.borrow_transaction_id AS borrowTransactionId,
+  b.id AS bookId, b.title AS bookTitle, b.isbn AS bookIsbn, b.cover_image AS bookCover,
+  s.id AS studentId, s.name AS studentName, s.email AS studentEmail,
+  l.id AS librarianId, l.name AS librarianName,
+  bt.issue_date AS issueDate, bt.return_date AS returnDate, bt.status AS borrowStatus
+`;
+
+const REQUEST_JOINS = `
+  FROM borrow_requests br
+  JOIN books b ON b.id = br.book_id
+  JOIN users s ON s.id = br.student_id
+  LEFT JOIN users l ON l.id = br.approved_by
+  LEFT JOIN borrow_transactions bt ON bt.id = br.borrow_transaction_id
+`;
+
 async function ensureStudentCanBorrow(connection, studentId) {
   // Lock the student row to serialize simultaneous borrowing attempts by that student.
   const [studentRows] = await connection.query(`SELECT id, role FROM users WHERE id = ? FOR UPDATE`, [studentId]);
@@ -140,6 +160,151 @@ async function borrowBook(req, res, next) {
   } finally {
     connection.release();
   }
+}
+
+async function createBorrowRequest(req, res, next) {
+  const connection = await pool.getConnection();
+  try {
+    const { book_id } = req.body;
+    await connection.beginTransaction();
+
+    const [bookRows] = await connection.query(
+      `SELECT id, available_copies FROM books WHERE id = ? FOR UPDATE`,
+      [book_id],
+    );
+    if (bookRows.length === 0) throw ApiError.notFound("Book not found.");
+    if (bookRows[0].available_copies <= 0) {
+      throw ApiError.conflict("No copies of this book are currently available.");
+    }
+
+    const [activeBorrowRows] = await connection.query(
+      `SELECT id FROM borrow_transactions WHERE book_id = ? AND student_id = ? AND status = 'borrowed' LIMIT 1`,
+      [book_id, req.user.id],
+    );
+    if (activeBorrowRows.length > 0) {
+      throw ApiError.conflict("You have already borrowed this book. Please return it before requesting it again.");
+    }
+
+    const [pendingRows] = await connection.query(
+      `SELECT id FROM borrow_requests WHERE book_id = ? AND student_id = ? AND status = 'pending' LIMIT 1 FOR UPDATE`,
+      [book_id, req.user.id],
+    );
+    if (pendingRows.length > 0) {
+      throw ApiError.conflict("You already have a pending request for this book.");
+    }
+
+    const [result] = await connection.query(
+      `INSERT INTO borrow_requests (book_id, student_id, status) VALUES (?, ?, 'pending')`,
+      [book_id, req.user.id],
+    );
+    await connection.commit();
+
+    const [rows] = await pool.query(`SELECT ${REQUEST_SELECT} ${REQUEST_JOINS} WHERE br.id = ?`, [result.insertId]);
+    sendResponse(res, 201, rows[0], "Borrow request sent successfully. Waiting for librarian approval.");
+  } catch (error) {
+    try { await connection.rollback(); } catch (_) { /* transaction may not have started */ }
+    next(error);
+  } finally {
+    connection.release();
+  }
+}
+
+async function getBorrowRequests(req, res, next, studentId) {
+  try {
+    const { status } = req.query;
+    const { page, limit, offset } = getPagination(req.query, 15);
+    const conditions = [];
+    const values = [];
+    if (studentId) {
+      conditions.push("br.student_id = ?");
+      values.push(studentId);
+    }
+    if (status) {
+      conditions.push("br.status = ?");
+      values.push(status);
+    } else if (!studentId) {
+      conditions.push("br.status = 'pending'");
+    }
+    const whereClause = `WHERE ${conditions.join(" AND ")}`;
+    const [countRows] = await pool.query(`SELECT COUNT(*) AS total ${REQUEST_JOINS} ${whereClause}`, values);
+    const [rows] = await pool.query(
+      `SELECT ${REQUEST_SELECT} ${REQUEST_JOINS} ${whereClause} ORDER BY br.created_at DESC, br.id DESC LIMIT ? OFFSET ?`,
+      [...values, limit, offset],
+    );
+    sendResponse(res, 200, { requests: rows, meta: buildMeta(page, limit, countRows[0].total) }, "Borrow requests fetched successfully");
+  } catch (error) {
+    next(error);
+  }
+}
+
+function listBorrowRequests(req, res, next) {
+  return getBorrowRequests(req, res, next);
+}
+
+function myBorrowRequests(req, res, next) {
+  return getBorrowRequests(req, res, next, req.user.id);
+}
+
+async function processBorrowRequest(req, res, next, outcome) {
+  const connection = await pool.getConnection();
+  try {
+    const requestId = Number(req.params.id);
+    if (!Number.isInteger(requestId) || requestId <= 0) throw ApiError.badRequest("A valid request is required.");
+    await connection.beginTransaction();
+    const [requestRows] = await connection.query(`SELECT * FROM borrow_requests WHERE id = ? FOR UPDATE`, [requestId]);
+    const request = requestRows[0];
+    if (!request) throw ApiError.notFound("Borrow request not found.");
+    if (request.status !== "pending") throw ApiError.conflict("This borrow request has already been processed.");
+
+    if (outcome === "rejected") {
+      await connection.query(
+        `UPDATE borrow_requests SET status = 'rejected', approved_by = ?, approved_at = NOW() WHERE id = ?`,
+        [req.user.id, requestId],
+      );
+      await connection.commit();
+      const [rows] = await pool.query(`SELECT ${REQUEST_SELECT} ${REQUEST_JOINS} WHERE br.id = ?`, [requestId]);
+      return sendResponse(res, 200, rows[0], "Borrow request rejected successfully.");
+    }
+
+    await ensureStudentCanBorrow(connection, request.student_id);
+    const [bookRows] = await connection.query(`SELECT id, available_copies FROM books WHERE id = ? FOR UPDATE`, [request.book_id]);
+    if (bookRows.length === 0) throw ApiError.notFound("Book not found.");
+    if (bookRows[0].available_copies <= 0) throw ApiError.conflict("This book is no longer available.");
+
+    const [activeBorrowRows] = await connection.query(
+      `SELECT id FROM borrow_transactions WHERE book_id = ? AND student_id = ? AND status = 'borrowed' LIMIT 1`,
+      [request.book_id, request.student_id],
+    );
+    if (activeBorrowRows.length > 0) throw ApiError.conflict("The student already has this book borrowed.");
+
+    const [borrowResult] = await connection.query(
+      `INSERT INTO borrow_transactions (book_id, student_id, librarian_id, issue_date, status)
+       VALUES (?, ?, ?, CURDATE(), 'borrowed')`,
+      [request.book_id, request.student_id, req.user.id],
+    );
+    await connection.query(`UPDATE books SET available_copies = available_copies - 1 WHERE id = ?`, [request.book_id]);
+    await connection.query(
+      `UPDATE borrow_requests
+       SET status = 'accepted', approved_by = ?, approved_at = NOW(), borrow_transaction_id = ? WHERE id = ?`,
+      [req.user.id, borrowResult.insertId, requestId],
+    );
+    await connection.commit();
+    const [rows] = await pool.query(`SELECT ${REQUEST_SELECT} ${REQUEST_JOINS} WHERE br.id = ?`, [requestId]);
+    sendResponse(res, 200, rows[0], "Borrow request accepted and book issued successfully.");
+  } catch (error) {
+    try { await connection.rollback(); } catch (_) { /* transaction may not have started */ }
+    next(error);
+  } finally {
+    connection.release();
+  }
+}
+
+function acceptBorrowRequest(req, res, next) {
+  return processBorrowRequest(req, res, next, "accepted");
+}
+
+function rejectBorrowRequest(req, res, next) {
+  return processBorrowRequest(req, res, next, "rejected");
 }
 
 async function returnBook(req, res, next) {
@@ -288,4 +453,15 @@ async function getStudentHistory(req, res, next) {
   }
 }
 
-module.exports = { issueBook, borrowBook, returnBook, listBorrows, myBorrows, getStudentHistory };
+module.exports = {
+  issueBook,
+  returnBook,
+  listBorrows,
+  myBorrows,
+  getStudentHistory,
+  createBorrowRequest,
+  listBorrowRequests,
+  myBorrowRequests,
+  acceptBorrowRequest,
+  rejectBorrowRequest,
+};

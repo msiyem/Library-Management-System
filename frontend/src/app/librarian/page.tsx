@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BookCheck, BookOpen, CalendarCheck, CalendarClock, Library, Undo2 } from "lucide-react";
+import { BookCheck, BookOpen, CalendarCheck, CalendarClock, ClipboardList, Library, Undo2 } from "lucide-react";
 
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
@@ -27,7 +27,7 @@ export default async function LibrarianDashboardPage() {
         description="Today's library activity at a glance."
         actions={
           <Button asChild>
-            <Link href="/librarian/borrow">Go to Issue / Return</Link>
+            <Link href="/librarian/requests">Review Borrow Requests</Link>
           </Button>
         }
       />
@@ -46,6 +46,12 @@ export default async function LibrarianDashboardPage() {
           <Link href="/librarian/borrow">
             <CalendarClock className="size-5" />
             Issue / Return Book
+          </Link>
+        </Button>
+        <Button variant="outline" className="h-auto flex-col gap-2 py-4" asChild>
+          <Link href="/librarian/requests">
+            <ClipboardList className="size-5" />
+            Borrow Requests
           </Link>
         </Button>
         <Button variant="outline" className="h-auto flex-col gap-2 py-4" asChild>

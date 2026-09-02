@@ -18,6 +18,7 @@ export const librarianNavSections: NavSection[] = [
     label: "Circulation",
     items: [
       { title: "Issue / Return", url: "/librarian/borrow", icon: "BookCopy" },
+      { title: "Borrow Requests", url: "/librarian/requests", icon: "ClipboardList" },
       { title: "Borrow Records", url: "/librarian/records", icon: "ClipboardList" },
       { title: "Students", url: "/librarian/students", icon: "Users2" },
     ],

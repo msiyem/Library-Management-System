@@ -74,3 +74,22 @@ CREATE TABLE IF NOT EXISTS borrow_transactions (
   INDEX idx_borrow_student (student_id),
   INDEX idx_borrow_issue_date (issue_date)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS borrow_requests (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  book_id INT NOT NULL,
+  student_id INT NOT NULL,
+  status ENUM('pending', 'accepted', 'rejected') NOT NULL DEFAULT 'pending',
+  approved_by INT,
+  approved_at DATETIME,
+  borrow_transaction_id INT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
+  FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (approved_by) REFERENCES users(id) ON DELETE SET NULL,
+  FOREIGN KEY (borrow_transaction_id) REFERENCES borrow_transactions(id) ON DELETE SET NULL,
+  INDEX idx_borrow_request_status (status),
+  INDEX idx_borrow_request_student (student_id),
+  INDEX idx_borrow_request_book (book_id)
+) ENGINE=InnoDB;

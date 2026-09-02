@@ -1,16 +1,37 @@
 const express = require("express");
 const router = express.Router();
 
-const { issueBook, borrowBook, returnBook, listBorrows, myBorrows, getStudentHistory } = require("../controllers/borrow.controller");
+const {
+  issueBook,
+  returnBook,
+  listBorrows,
+  myBorrows,
+  getStudentHistory,
+  createBorrowRequest,
+  listBorrowRequests,
+  myBorrowRequests,
+  acceptBorrowRequest,
+  rejectBorrowRequest,
+} = require("../controllers/borrow.controller");
 const { authenticate } = require("../middlewares/auth.middleware");
 const { authorize } = require("../middlewares/rbac.middleware");
 const { validate } = require("../middlewares/validate.middleware");
-const { issueBookSchema, selfIssueBookSchema, returnBookSchema, listBorrowSchema } = require("../validators/borrow.validation");
+const {
+  issueBookSchema,
+  returnBookSchema,
+  listBorrowSchema,
+  borrowRequestSchema,
+  listBorrowRequestSchema,
+} = require("../validators/borrow.validation");
 
 router.use(authenticate);
 
 router.post("/issue", authorize("librarian"), validate(issueBookSchema), issueBook);
-router.post("/me/issue", authorize("student"), validate(selfIssueBookSchema), borrowBook);
+router.post("/requests", authorize("student"), validate(borrowRequestSchema), createBorrowRequest);
+router.get("/requests", authorize("librarian"), validate(listBorrowRequestSchema), listBorrowRequests);
+router.get("/requests/me", authorize("student"), validate(listBorrowRequestSchema), myBorrowRequests);
+router.post("/requests/:id/accept", authorize("librarian"), acceptBorrowRequest);
+router.post("/requests/:id/reject", authorize("librarian"), rejectBorrowRequest);
 router.post("/:id/return", authorize("librarian"), validate(returnBookSchema), returnBook);
 router.get("/", authorize("librarian"), validate(listBorrowSchema), listBorrows);
 router.get("/me", authorize("student"), myBorrows);

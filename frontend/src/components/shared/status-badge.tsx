@@ -1,16 +1,22 @@
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
-type Tone = "success" | "warning";
+type Tone = "success" | "warning" | "danger";
 
 const STATUS_TONE: Record<string, Tone> = {
   borrowed: "warning",
   returned: "success",
+  pending: "warning",
+  accepted: "success",
+  rejected: "danger",
 };
 
 const STATUS_LABEL: Record<string, string> = {
   borrowed: "Borrowed",
   returned: "Returned",
+  pending: "Pending",
+  accepted: "Accepted",
+  rejected: "Rejected",
 };
 
 const toneClasses: Record<Tone, string> = {
@@ -18,6 +24,7 @@ const toneClasses: Record<Tone, string> = {
     "bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-400 dark:hover:bg-emerald-500/20 border-0",
   warning:
     "bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:bg-amber-500/10 dark:text-amber-400 dark:hover:bg-amber-500/20 border-0",
+  danger: "bg-red-500/15 text-red-700 hover:bg-red-500/25 dark:bg-red-500/10 dark:text-red-400 dark:hover:bg-red-500/20 border-0",
 };
 
 export function StatusBadge({ status, className }: { status: string; className?: string }) {

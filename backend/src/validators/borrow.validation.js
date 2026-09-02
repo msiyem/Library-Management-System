@@ -39,4 +39,23 @@ const listBorrowSchema = z.object({
   params: z.object({}).optional(),
 });
 
-module.exports = { issueBookSchema, selfIssueBookSchema, returnBookSchema, listBorrowSchema };
+const borrowRequestSchema = selfIssueBookSchema;
+
+const listBorrowRequestSchema = z.object({
+  body: z.object({}).optional(),
+  query: z.object({
+    status: z.enum(["pending", "accepted", "rejected"]).optional(),
+    page: z.string().optional(),
+    limit: z.string().optional(),
+  }),
+  params: z.object({}).optional(),
+});
+
+module.exports = {
+  issueBookSchema,
+  selfIssueBookSchema,
+  returnBookSchema,
+  listBorrowSchema,
+  borrowRequestSchema,
+  listBorrowRequestSchema,
+};

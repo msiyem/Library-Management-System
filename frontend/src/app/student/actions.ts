@@ -3,7 +3,7 @@
 import { private_api_call } from "@/actions/private_api_call";
 import { ActionResult } from "@/types/api";
 import { StudentDashboard } from "@/types/dashboard";
-import { BorrowResponse } from "@/types/borrow";
+import { BorrowRequestResponse } from "@/types/borrow-request";
 
 export async function getStudentDashboard(): Promise<ActionResult<StudentDashboard>> {
   try {
@@ -14,15 +14,15 @@ export async function getStudentDashboard(): Promise<ActionResult<StudentDashboa
   }
 }
 
-export async function borrowBookAction(bookId: number): Promise<ActionResult<BorrowResponse>> {
+export async function createBorrowRequestAction(bookId: number): Promise<ActionResult<BorrowRequestResponse>> {
   try {
-    return await private_api_call<BorrowResponse>({
-      path: "borrow/me/issue",
+    return await private_api_call<BorrowRequestResponse>({
+      path: "borrow/requests",
       method: "POST",
       body: { book_id: bookId },
     });
   } catch (error) {
-    console.error("borrowBookAction failed:", error);
-    return { success: false, data: null, message: error instanceof Error ? error.message : "Failed to borrow book" };
+    console.error("createBorrowRequestAction failed:", error);
+    return { success: false, data: null, message: error instanceof Error ? error.message : "Failed to send borrow request" };
   }
 }
