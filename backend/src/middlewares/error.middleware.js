@@ -18,7 +18,11 @@ function errorHandler(err, req, res, next) {
     return res.status(409).json({
       success: false,
       statusCode: 409,
-      message: "A record with this value already exists.",
+      message: /books\.isbn/i.test(err.sqlMessage || "")
+        ? "A book with this ISBN already exists. Check the catalog or enter a different ISBN."
+        : /books\.uq_books_acc_no/i.test(err.sqlMessage || "")
+          ? "A book with this accession number already exists."
+          : "A record with this value already exists.",
     });
   }
 

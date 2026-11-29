@@ -23,6 +23,15 @@ export async function updateBookAction(id: number, formData: FormData): Promise<
   }
 }
 
+export async function importBooksFromFileAction(formData: FormData): Promise<ActionResult<{ imported: number; failed: number; errors: { row: number; message: string }[] }>> {
+  try {
+    return await private_multipart_api_call({ path: "books/import", method: "POST", formData });
+  } catch (error) {
+    console.error("importBooksFromFileAction failed:", error);
+    return { success: false, data: null, message: error instanceof Error ? error.message : "Failed to import books" };
+  }
+}
+
 export async function deleteBookAction(id: number): Promise<ActionResult<null>> {
   try {
     return await private_api_call<null>({ path: `books/${id}`, method: "DELETE" });

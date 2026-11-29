@@ -5,9 +5,13 @@ const ApiError = require("../utils/ApiError");
 const { sendResponse } = require("../utils/ApiResponse");
 const { getPagination, buildMeta } = require("../utils/pagination");
 const { coverImagePath } = require("../middlewares/upload.middleware");
+const XLSX = require("xlsx");
 
 const BOOK_SELECT = `
   b.id, b.isbn, b.title, b.edition, b.language,
+  b.volume, b.publication_place AS publicationPlace, b.publication_year AS publicationYear,
+  b.binding, b.pages, b.price, b.bill_details AS billDetails, b.source,
+  b.call_number AS callNumber, b.acc_no AS accNo, b.remark,
   b.shelf_number AS shelfNumber,
   b.total_copies AS totalCopies,
   b.available_copies AS availableCopies,
@@ -40,23 +44,37 @@ async function createBook(req, res, next) {
       shelf_number,
       total_copies,
       description,
+      volume, publication_place, publication_year, binding, pages, price,
+      bill_details, source, call_number, acc_no, remark,
     } = req.body;
 
     const coverImage = req.file ? coverImagePath(req.file.filename) : null;
 
     const [result] = await pool.query(
       `INSERT INTO books
-        (isbn, title, author_id, publisher_id, category_id, edition, language, shelf_number,
-         total_copies, available_copies, description, cover_image)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (isbn, title, author_id, publisher_id, category_id, edition, volume, language,
+         publication_place, publication_year, binding, pages, price, bill_details, source,
+         call_number, acc_no, remark, shelf_number, total_copies, available_copies, description, cover_image)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        isbn,
+        isbn || null,
         title,
         author_id || null,
         publisher_id || null,
         category_id || null,
         edition || null,
+        volume || null,
         language || "English",
+        publication_place || null,
+        publication_year || null,
+        binding || null,
+        pages || null,
+        price || null,
+        bill_details || null,
+        source || null,
+        call_number || null,
+        acc_no || null,
+        remark || null,
         shelf_number || null,
         total_copies,
         total_copies, // available_copies starts equal to total_copies
@@ -91,6 +109,17 @@ async function updateBook(req, res, next) {
       language: "language",
       shelf_number: "shelf_number",
       description: "description",
+      volume: "volume",
+      publication_place: "publication_place",
+      publication_year: "publication_year",
+      binding: "binding",
+      pages: "pages",
+      price: "price",
+      bill_details: "bill_details",
+      source: "source",
+      call_number: "call_number",
+      acc_no: "acc_no",
+      remark: "remark",
     };
 
     for (const [bodyKey, column] of Object.entries(fieldMap)) {
@@ -224,4 +253,77 @@ async function getBook(req, res, next) {
   }
 }
 
-module.exports = { createBook, updateBook, deleteBook, listBooks, getBook };
+const IMPORT_FIELDS = {
+  isbn: ["isbn"], title: ["title"], author_id: ["author_id", "authorid"], author: ["author", "author_name", "authorname", "author_editor"],
+  publisher_id: ["publisher_id", "publisherid"], publisher: ["publisher", "publisher_name", "publishername"],
+  category_id: ["category_id", "categoryid"], category: ["category", "category_name", "categoryname"],
+  edition: ["edition"], volume: ["volume", "vol"], language: ["language"], publication_place: ["publication_place", "publicationplace"],
+  publication_year: ["publication_year", "publicationyear", "pub_year"], binding: ["binding", "biending"], pages: ["pages"], price: ["price"],
+  bill_details: ["bill_details", "billdetails"], source: ["source"], call_number: ["call_number", "callnumber"],
+  acc_no: ["acc_no", "accno", "accession_no", "accession_number", "accessionnumber"], total_copies: ["total_copies", "totalcopies"],
+  remark: ["remark"], description: ["description"],
+};
+const normalizeHeader = (value) => String(value ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+
+async function resolveRelation(connection, table, idValue, nameValue) {
+  if (idValue && /^\d+$/.test(String(idValue))) return Number(idValue);
+  const name = String(nameValue || idValue || "").trim();
+  if (!name) return null;
+  const [found] = await connection.query(`SELECT id FROM ${table} WHERE name = ? LIMIT 1`, [name]);
+  if (found.length) return found[0].id;
+  const [created] = await connection.query(`INSERT INTO ${table} (name) VALUES (?)`, [name]);
+  return created.insertId;
+}
+
+async function importBooks(req, res, next) {
+  try {
+    if (!req.file) throw ApiError.badRequest("Choose a CSV or Excel file to import.");
+    const ext = path.extname(req.file.originalname).toLowerCase();
+    if (![".csv", ".xlsx", ".xls"].includes(ext)) throw ApiError.badRequest("Only CSV, XLSX, or XLS files are supported.");
+    const workbook = XLSX.read(req.file.buffer, { type: "buffer", raw: false });
+    const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { defval: "", raw: false });
+    if (!rows.length) throw ApiError.badRequest("The selected file has no book rows.");
+    const imported = [];
+    const errors = [];
+    for (let i = 0; i < rows.length; i++) {
+      const sourceRow = rows[i];
+      const normalized = Object.fromEntries(Object.entries(sourceRow).map(([key, value]) => [normalizeHeader(key), String(value ?? "").trim()]));
+      const row = {};
+      for (const [field, aliases] of Object.entries(IMPORT_FIELDS)) {
+        const key = Object.keys(normalized).find((candidate) => aliases.includes(candidate));
+        if (key) row[field] = normalized[key];
+      }
+      if (!row.title) { errors.push({ row: i + 2, message: "Title is required." }); continue; }
+      const connection = await pool.getConnection();
+      try {
+        await connection.beginTransaction();
+        const authorId = await resolveRelation(connection, "authors", row.author_id, row.author);
+        const publisherId = await resolveRelation(connection, "publishers", row.publisher_id, row.publisher);
+        const categoryId = await resolveRelation(connection, "categories", row.category_id, row.category);
+        const copies = Number(row.total_copies || 1);
+        if (!Number.isInteger(copies) || copies < 1) throw new Error("Total Copies must be a positive whole number.");
+        const yearText = String(row.publication_year || "").trim();
+        const yearMatch = yearText.match(/\b(\d{4})\b/);
+        const year = yearMatch ? Number(yearMatch[1]) : null;
+        const priceValue = String(row.price || "").replace(/,/g, "").trim();
+        const price = priceValue && /^\d+(\.\d{1,2})?$/.test(priceValue) ? Number(priceValue) : null;
+        if (year !== null && (!Number.isInteger(year) || year < 0 || year > 9999)) throw new Error("Publication Year must be a valid year.");
+        if (price !== null && (!Number.isFinite(price) || price < 0)) throw new Error("Price must be a non-negative number.");
+        if (row.acc_no && !/^[A-Za-z0-9._/-]{1,30}$/.test(row.acc_no)) throw new Error("Accession No. must be at most 30 letters, digits, or - / . _ characters.");
+        const [result] = await connection.query(
+          `INSERT INTO books (isbn,title,author_id,publisher_id,category_id,edition,volume,language,publication_place,publication_year,binding,pages,price,bill_details,source,call_number,acc_no,remark,total_copies,available_copies,description)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          [row.isbn||null,row.title,authorId,publisherId,categoryId,row.edition||null,row.volume||null,row.language||"English",row.publication_place||null,year,row.binding||null,row.pages||null,price,row.bill_details||null,row.source||null,row.call_number||null,row.acc_no||null,row.remark||null,copies,copies,row.description||null],
+        );
+        await connection.commit();
+        imported.push(result.insertId);
+      } catch (error) {
+        await connection.rollback();
+        errors.push({ row: i + 2, message: error.code === "ER_DUP_ENTRY" ? "ISBN or accession number already exists." : error.message });
+      } finally { connection.release(); }
+    }
+    sendResponse(res, errors.length ? 207 : 201, { imported: imported.length, failed: errors.length, errors }, `Imported ${imported.length} book(s).${errors.length ? ` ${errors.length} row(s) failed.` : ""}`);
+  } catch (error) { next(error); }
+}
+
+module.exports = { createBook, updateBook, deleteBook, listBooks, getBook, importBooks };

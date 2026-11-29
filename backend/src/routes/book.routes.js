@@ -1,7 +1,9 @@
 const express = require("express");
 const router = express.Router();
 
-const { createBook, updateBook, deleteBook, listBooks, getBook } = require("../controllers/book.controller");
+const { createBook, updateBook, deleteBook, listBooks, getBook, importBooks } = require("../controllers/book.controller");
+const multer = require("multer");
+const spreadsheetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } }).single("file");
 const { authenticate } = require("../middlewares/auth.middleware");
 const { authorize } = require("../middlewares/rbac.middleware");
 const { validate } = require("../middlewares/validate.middleware");
@@ -12,6 +14,7 @@ router.use(authenticate);
 
 router.get("/", validate(listBooksSchema), listBooks);
 router.get("/:id", validate(bookIdParamSchema), getBook);
+router.post("/import", authorize("librarian"), spreadsheetUpload, importBooks);
 
 // Multer (upload.single) must run before validate() so req.body is populated from the
 // multipart form before Zod tries to read it.

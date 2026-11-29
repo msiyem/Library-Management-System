@@ -39,7 +39,7 @@ export function IssueBookDialog() {
     return result.data.items.map((b) => ({
       value: String(b.id),
       label: b.title,
-      description: `${b.isbn} - ${b.availableCopies} available`,
+      description: `${b.isbn || "No ISBN"} - ${b.availableCopies} available`,
     }));
   };
 

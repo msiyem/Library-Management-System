@@ -395,17 +395,17 @@ export function BookFormDialog({
   /* ------------------------------------------------------------------------ */
 
   const handleSave = async () => {
-    if (!form.isbn.trim() || !form.title.trim()) {
-      toast.error("ISBN and title are required.");
+    if (!form.title.trim()) {
+      toast.error("Title is required.");
       return;
     }
 
     if (
       form.accNo &&
-      !/^\d{7}$/.test(form.accNo)
+      !/^[A-Za-z0-9._/-]{1,30}$/.test(form.accNo)
     ) {
       toast.error(
-        "Accession number must be exactly 7 digits.",
+        "Accession number must be at most 30 letters, digits, or - / . _ characters.",
       );
       return;
     }
@@ -417,7 +417,7 @@ export function BookFormDialog({
 
       /* Basic information */
 
-      if (!isEditing) {
+      if (!isEditing && form.isbn.trim()) {
         formData.append(
           "isbn",
           form.isbn.trim(),
@@ -660,7 +660,6 @@ export function BookFormDialog({
               <TextInput
                 id="isbn"
                 label="ISBN"
-                required
                 disabled={isEditing}
                 value={form.isbn}
                 onChange={(value) =>
@@ -691,9 +690,7 @@ export function BookFormDialog({
                 onChange={(value) =>
                   updateField(
                     "accNo",
-                    value
-                      .replace(/\D/g, "")
-                      .slice(0, 7),
+                    value.replace(/[^A-Za-z0-9._/-]/g, "").slice(0, 30),
                   )
                 }
               />

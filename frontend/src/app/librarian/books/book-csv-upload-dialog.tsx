@@ -3,6 +3,8 @@
 import { useRef, useState } from "react";
 import { Loader2, Upload, FileSpreadsheet, X } from "lucide-react";
 import { toast } from "sonner";
+import { useRouter } from "next/navigation";
+import { importBooksFromFileAction } from "./actions";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +25,7 @@ export function BookCsvUploadDialog({
   open,
   onOpenChange,
 }: BookCsvUploadDialogProps) {
+  const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [file, setFile] = useState<File | null>(null);
@@ -33,8 +36,8 @@ export function BookCsvUploadDialog({
 
     if (!selectedFile) return;
 
-    if (!selectedFile.name.toLowerCase().endsWith(".csv")) {
-      toast.error("Please select a CSV file.");
+    if (!/\.(csv|xlsx|xls)$/i.test(selectedFile.name)) {
+      toast.error("Please select a CSV or Excel file (.csv, .xlsx, .xls).");
       e.target.value = "";
       return;
     }
@@ -52,7 +55,7 @@ export function BookCsvUploadDialog({
 
   const handleCreateBooks = async () => {
     if (!file) {
-      toast.error("Please select a CSV file.");
+      toast.error("Please select a CSV or Excel file.");
       return;
     }
 
@@ -62,16 +65,22 @@ export function BookCsvUploadDialog({
       const formData = new FormData();
       formData.append("file", file);
 
-      // TODO: Call your CSV import action here.
-      // const result = await createBooksFromCsvAction(formData);
-
-      console.log("CSV file:", file);
-      console.log("FormData:", formData);
-
-      toast.success("CSV file uploaded successfully.");
+      const result = await importBooksFromFileAction(formData);
+      if (!result.success || !result.data) {
+        toast.error(result.message || "Failed to import books.");
+        return;
+      }
+      const { imported, failed, errors } = result.data;
+      if (failed) {
+        const firstErrors = errors.slice(0, 3).map((item) => `Row ${item.row}: ${item.message}`).join(" ");
+        toast.warning(`Imported ${imported}; ${failed} row(s) failed. ${firstErrors}`);
+      } else {
+        toast.success(`Imported ${imported} book(s) successfully.`);
+      }
 
       removeFile();
       onOpenChange(false);
+      router.refresh();
     } catch (error) {
       console.error("CSV upload failed:", error);
 
@@ -99,11 +108,11 @@ export function BookCsvUploadDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileSpreadsheet className="size-5" />
-            Add Books from CSV
+            Add Books from CSV or Excel
           </DialogTitle>
 
           <DialogDescription>
-            Upload a CSV file to add multiple books to the catalog.
+            Upload a CSV or Excel file to add multiple books. Include ISBN and Title columns.
           </DialogDescription>
         </DialogHeader>
 
@@ -111,7 +120,7 @@ export function BookCsvUploadDialog({
           <input
             ref={fileRef}
             type="file"
-            accept=".csv,text/csv"
+            accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
             className="hidden"
             onChange={handleFileChange}
           />
@@ -127,11 +136,11 @@ export function BookCsvUploadDialog({
               </div>
 
               <p className="text-sm font-medium">
-                Click to upload CSV file
+                Click to upload CSV or Excel file
               </p>
 
               <p className="mt-1 text-xs text-muted-foreground">
-                Only .csv files are supported
+                .csv, .xlsx, and .xls files are supported (10 MB maximum)
               </p>
             </button>
           ) : (

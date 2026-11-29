@@ -36,13 +36,24 @@ CREATE TABLE IF NOT EXISTS publishers (
 
 CREATE TABLE IF NOT EXISTS books (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  isbn VARCHAR(30) NOT NULL UNIQUE,
+  isbn VARCHAR(30) UNIQUE,
   title VARCHAR(255) NOT NULL,
   author_id INT,
   publisher_id INT,
   category_id INT,
   edition VARCHAR(50),
+  volume VARCHAR(50),
   language VARCHAR(50) DEFAULT 'English',
+  publication_place VARCHAR(150),
+  publication_year SMALLINT,
+  binding VARCHAR(100),
+  pages VARCHAR(50),
+  price DECIMAL(12,2),
+  bill_details TEXT,
+  source VARCHAR(150),
+  call_number VARCHAR(100),
+  acc_no VARCHAR(30),
+  remark TEXT,
   shelf_number VARCHAR(50),
   total_copies INT NOT NULL DEFAULT 1,
   available_copies INT NOT NULL DEFAULT 1,
@@ -54,7 +65,8 @@ CREATE TABLE IF NOT EXISTS books (
   FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE SET NULL,
   FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL,
   INDEX idx_books_title (title),
-  INDEX idx_books_isbn (isbn)
+  INDEX idx_books_isbn (isbn),
+  UNIQUE INDEX uq_books_acc_no (acc_no)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS borrow_transactions (

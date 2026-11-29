@@ -129,7 +129,7 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground">{book.isbn}</TableCell>
+                    <TableCell className="font-mono text-xs text-muted-foreground">{book.isbn || "—"}</TableCell>
                     <TableCell className="text-muted-foreground">{book.categoryName ?? "-"}</TableCell>
                     <TableCell className="text-muted-foreground">
                       {book.availableCopies}/{book.totalCopies}

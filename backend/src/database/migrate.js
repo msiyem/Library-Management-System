@@ -25,6 +25,40 @@ async function migrate() {
 
     await connection.query(schemaSql);
 
+    // CREATE TABLE IF NOT EXISTS does not update databases created from older schemas.
+    // Add the current Add Book sheet fields safely to existing installations.
+    const bookColumns = [
+      ["volume", "VARCHAR(50) NULL"],
+      ["publication_place", "VARCHAR(150) NULL"],
+      ["publication_year", "SMALLINT NULL"],
+      ["binding", "VARCHAR(100) NULL"],
+      ["pages", "VARCHAR(50) NULL"],
+      ["price", "DECIMAL(12,2) NULL"],
+      ["bill_details", "TEXT NULL"],
+      ["source", "VARCHAR(150) NULL"],
+      ["call_number", "VARCHAR(100) NULL"],
+      ["acc_no", "VARCHAR(30) NULL"],
+      ["remark", "TEXT NULL"],
+    ];
+    for (const [column, definition] of bookColumns) {
+      const [rows] = await connection.query(
+        "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'books' AND COLUMN_NAME = ?",
+        [env.db.database, column],
+      );
+      if (!rows[0].count) await connection.query(`ALTER TABLE books ADD COLUMN ${column} ${definition}`);
+    }
+    await connection.query("ALTER TABLE books MODIFY COLUMN acc_no VARCHAR(30) NULL");
+    const [isbnColumns] = await connection.query(
+      "SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'books' AND COLUMN_NAME = 'isbn'",
+      [env.db.database],
+    );
+    if (isbnColumns[0]?.IS_NULLABLE === "NO") await connection.query("ALTER TABLE books MODIFY COLUMN isbn VARCHAR(30) NULL");
+    const [indexes] = await connection.query(
+      "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'books' AND INDEX_NAME = 'uq_books_acc_no'",
+      [env.db.database],
+    );
+    if (!indexes[0].count) await connection.query("ALTER TABLE books ADD UNIQUE INDEX uq_books_acc_no (acc_no)");
+
     logger.info("Migration completed successfully. All tables are ready.");
   } catch (error) {
     logger.error("Migration failed:", error.message);

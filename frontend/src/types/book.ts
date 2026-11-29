@@ -1,9 +1,20 @@
 export interface BookResponse {
   id: number;
-  isbn: string;
+  isbn?: string | null;
   title: string;
   edition?: string | null;
+  volume?: string | null;
   language?: string | null;
+  publicationPlace?: string | null;
+  publicationYear?: number | null;
+  binding?: string | null;
+  pages?: string | null;
+  price?: number | string | null;
+  billDetails?: string | null;
+  source?: string | null;
+  callNumber?: string | null;
+  accNo?: string | null;
+  remark?: string | null;
   shelfNumber?: string | null;
   totalCopies: number;
   availableCopies: number;
