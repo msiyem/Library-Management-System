@@ -4,7 +4,7 @@ import { private_api_call } from "@/actions/private_api_call";
 import { ActionResult, PagedResult } from "@/types/api";
 import { BorrowResponse } from "@/types/borrow";
 
-export async function getActiveBorrows(params: { page?: number; limit?: number }): Promise<
+export async function getActiveBorrows(params: { page?: number; limit?: number; search?: string }): Promise<
   ActionResult<PagedResult<BorrowResponse>>
 > {
   try {
@@ -12,6 +12,7 @@ export async function getActiveBorrows(params: { page?: number; limit?: number }
     query.set("status", "borrowed");
     query.set("page", String(params.page ?? 1));
     query.set("limit", String(params.limit ?? 15));
+    if (params.search?.trim()) query.set("search", params.search.trim());
 
     const result = await private_api_call<{ borrows: BorrowResponse[]; meta: PagedResult<BorrowResponse>["meta"] }>({
       path: `borrow?${query.toString()}`,

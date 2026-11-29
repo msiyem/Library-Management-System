@@ -33,6 +33,7 @@ const listBorrowSchema = z.object({
     student_id: z.string().optional(),
     from: z.string().optional(),
     to: z.string().optional(),
+    search: z.string().optional(),
     page: z.string().optional(),
     limit: z.string().optional(),
   }),
@@ -45,6 +46,7 @@ const listBorrowRequestSchema = z.object({
   body: z.object({}).optional(),
   query: z.object({
     status: z.enum(["pending", "accepted", "rejected"]).optional(),
+    search: z.string().optional(),
     page: z.string().optional(),
     limit: z.string().optional(),
   }),

@@ -211,7 +211,7 @@ async function createBorrowRequest(req, res, next) {
 
 async function getBorrowRequests(req, res, next, studentId) {
   try {
-    const { status } = req.query;
+    const { status, search } = req.query;
     const { page, limit, offset } = getPagination(req.query, 15);
     const conditions = [];
     const values = [];
@@ -224,6 +224,10 @@ async function getBorrowRequests(req, res, next, studentId) {
       values.push(status);
     } else if (!studentId) {
       conditions.push("br.status = 'pending'");
+    }
+    if (search && !studentId) {
+      conditions.push("(b.title LIKE ? OR s.name LIKE ?)");
+      values.push(`%${search}%`, `%${search}%`);
     }
     const whereClause = `WHERE ${conditions.join(" AND ")}`;
     const [countRows] = await pool.query(`SELECT COUNT(*) AS total ${REQUEST_JOINS} ${whereClause}`, values);
@@ -351,7 +355,7 @@ async function returnBook(req, res, next) {
 
 async function listBorrows(req, res, next) {
   try {
-    const { status, student_id, from, to } = req.query;
+    const { status, student_id, from, to, search } = req.query;
     const { page, limit, offset } = getPagination(req.query, 15);
 
     const conditions = [];
@@ -372,6 +376,10 @@ async function listBorrows(req, res, next) {
     if (to) {
       conditions.push("bt.issue_date <= ?");
       values.push(to);
+    }
+    if (search) {
+      conditions.push("(b.title LIKE ? OR s.name LIKE ?)");
+      values.push(`%${search}%`, `%${search}%`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
