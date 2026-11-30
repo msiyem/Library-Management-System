@@ -25,9 +25,8 @@ async function migrate() {
 
     await connection.query(schemaSql);
 
-<<<<<<< Updated upstream
     // CREATE TABLE IF NOT EXISTS does not update databases created from older schemas.
-    // Add the current Add Book sheet fields safely to existing installations.
+    // Add the book metadata and bulk student fields to existing installations.
     const bookColumns = [
       ["volume", "VARCHAR(50) NULL"],
       ["publication_place", "VARCHAR(150) NULL"],
@@ -59,13 +58,32 @@ async function migrate() {
       [env.db.database],
     );
     if (!indexes[0].count) await connection.query("ALTER TABLE books ADD UNIQUE INDEX uq_books_acc_no (acc_no)");
-=======
-    const [userColumns] = await connection.query("SHOW COLUMNS FROM users");
-    const existingColumns = new Set(userColumns.map((column) => column.Field));
-    if (!existingColumns.has("registration_no")) await connection.query("ALTER TABLE users ADD COLUMN registration_no VARCHAR(100) NULL UNIQUE");
-    if (!existingColumns.has("session")) await connection.query("ALTER TABLE users ADD COLUMN session VARCHAR(100) NULL");
-    if (!existingColumns.has("department")) await connection.query("ALTER TABLE users ADD COLUMN department VARCHAR(100) NULL");
->>>>>>> Stashed changes
+
+    const userColumns = [
+      ["registration_no", "VARCHAR(100) NULL"],
+      ["session", "VARCHAR(100) NULL"],
+      ["department", "VARCHAR(100) NULL"],
+    ];
+    for (const [column, definition] of userColumns) {
+      const [rows] = await connection.query(
+        "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'users' AND COLUMN_NAME = ?",
+        [env.db.database, column],
+      );
+      if (!rows[0].count) await connection.query(`ALTER TABLE users ADD COLUMN ${column} ${definition}`);
+    }
+    const [registrationIndex] = await connection.query(
+      "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'users' AND INDEX_NAME = 'users_registration_no_unique'",
+      [env.db.database],
+    );
+    if (!registrationIndex[0].count) {
+      const [existingRegistrationIndexes] = await connection.query(
+        "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'users' AND COLUMN_NAME = 'registration_no' AND NON_UNIQUE = 0",
+        [env.db.database],
+      );
+      if (!existingRegistrationIndexes[0].count) {
+        await connection.query("ALTER TABLE users ADD UNIQUE INDEX users_registration_no_unique (registration_no)");
+      }
+    }
 
     logger.info("Migration completed successfully. All tables are ready.");
   } catch (error) {
