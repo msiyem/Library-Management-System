@@ -126,6 +126,7 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
                         <div className="min-w-0">
                           <p className="truncate font-medium">{book.title}</p>
                           <p className="truncate text-xs text-muted-foreground">{book.authorName ?? "Unknown author"}</p>
+                          {book.edition && <p className="truncate text-xs font-medium text-muted-foreground">Edition: {book.edition}</p>}
                         </div>
                       </div>
                     </TableCell>

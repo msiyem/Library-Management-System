@@ -70,12 +70,12 @@ export function BookCsvUploadDialog({
         toast.error(result.message || "Failed to import books.");
         return;
       }
-      const { imported, failed, errors } = result.data;
+      const { imported, created, merged, failed, errors } = result.data;
       if (failed) {
         const firstErrors = errors.slice(0, 3).map((item) => `Row ${item.row}: ${item.message}`).join(" ");
-        toast.warning(`Imported ${imported}; ${failed} row(s) failed. ${firstErrors}`);
+        toast.warning(`Processed ${imported} row(s): ${created} created, ${merged} merged; ${failed} failed. ${firstErrors}`);
       } else {
-        toast.success(`Imported ${imported} book(s) successfully.`);
+        toast.success(`Processed ${imported} row(s): ${created} created, ${merged} merged.`);
       }
 
       removeFile();

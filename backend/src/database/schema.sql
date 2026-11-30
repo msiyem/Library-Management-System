@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS publishers (
 
 CREATE TABLE IF NOT EXISTS books (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  isbn VARCHAR(30) UNIQUE,
+  isbn VARCHAR(30),
   title VARCHAR(255) NOT NULL,
   author_id INT,
   publisher_id INT,

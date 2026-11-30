@@ -6,6 +6,7 @@ const { sendResponse } = require("../utils/ApiResponse");
 const { getPagination, buildMeta } = require("../utils/pagination");
 const { coverImagePath } = require("../middlewares/upload.middleware");
 const XLSX = require("xlsx");
+const { createHash } = require("crypto");
 
 const BOOK_SELECT = `
   b.id, b.isbn, b.title, b.edition, b.language,
@@ -32,12 +33,38 @@ const BOOK_JOINS = `
   LEFT JOIN categories c ON c.id = b.category_id
 `;
 
+function bookIdentityLockName(title, authorName, edition, isbn) {
+  const identity = [title, authorName, edition || "", isbn || ""]
+    .map((value) => String(value).trim().toLowerCase());
+  // The prefix is 12 characters; 52 hex characters keeps MySQL's lock name at 64.
+  return `book-import:${createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 52)}`;
+}
+
+async function findBookByIdentity(connection, { title, authorName, edition, isbn }) {
+  const [matches] = await connection.query(
+    `SELECT b.id FROM books b
+     LEFT JOIN authors a ON a.id = b.author_id
+     WHERE LOWER(TRIM(b.title)) = LOWER(TRIM(?))
+       AND (LOWER(TRIM(COALESCE(a.name, ''))) = LOWER(TRIM(?))
+         OR (b.author_id IS NULL AND ? <> ''))
+       AND LOWER(TRIM(COALESCE(b.edition, ''))) = LOWER(TRIM(?))
+       AND LOWER(TRIM(COALESCE(b.isbn, ''))) = LOWER(TRIM(?))
+     ORDER BY b.id ASC LIMIT 1 FOR UPDATE`,
+    [title, authorName, authorName, edition || "", isbn || ""],
+  );
+  return matches[0] || null;
+}
+
 async function createBook(req, res, next) {
+  let connection;
+  let identityLockName;
+  let identityLockAcquired = false;
   try {
     const {
       isbn,
       title,
       author_id,
+      author_name,
       publisher_id,
       category_id,
       edition,
@@ -51,7 +78,32 @@ async function createBook(req, res, next) {
 
     const coverImage = req.file ? coverImagePath(req.file.filename) : null;
 
-    const [result] = await pool.query(
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const resolvedAuthorId = await resolveRelation(connection, "authors", author_id, author_name);
+    const [authorRows] = resolvedAuthorId
+      ? await connection.query("SELECT name FROM authors WHERE id = ?", [resolvedAuthorId])
+      : [[]];
+    const authorName = authorRows[0]?.name || "";
+    identityLockName = bookIdentityLockName(title, authorName, edition, isbn);
+    const [lockRows] = await connection.query("SELECT GET_LOCK(?, 10) AS acquired", [identityLockName]);
+    if (lockRows[0]?.acquired !== 1) throw new Error("Could not safely lock this book identity. Please retry.");
+    identityLockAcquired = true;
+
+    const existingBook = await findBookByIdentity(connection, { title, authorName, edition, isbn });
+    if (existingBook) {
+      await connection.query(
+        `UPDATE books SET total_copies = total_copies + ?, available_copies = available_copies + ?,
+         author_id = COALESCE(author_id, ?) WHERE id = ?`,
+        [total_copies, total_copies, resolvedAuthorId, existingBook.id],
+      );
+      const [rows] = await connection.query(`SELECT ${BOOK_SELECT} ${BOOK_JOINS} WHERE b.id = ?`, [existingBook.id]);
+      await connection.commit();
+      if (req.file?.path) fs.unlink(req.file.path, () => {});
+      return sendResponse(res, 200, rows[0], "Matching book found. Copies were added to the existing record.");
+    }
+
+    const [result] = await connection.query(
       `INSERT INTO books
         (isbn, title, author_id, publisher_id, category_id, edition, volume, language,
          publication_place, publication_year, binding, pages, price, bill_details, source,
@@ -60,7 +112,7 @@ async function createBook(req, res, next) {
       [
         isbn || null,
         title,
-        author_id || null,
+        resolvedAuthorId,
         publisher_id || null,
         category_id || null,
         edition || null,
@@ -84,10 +136,21 @@ async function createBook(req, res, next) {
       ],
     );
 
-    const [rows] = await pool.query(`SELECT ${BOOK_SELECT} ${BOOK_JOINS} WHERE b.id = ?`, [result.insertId]);
+    const [rows] = await connection.query(`SELECT ${BOOK_SELECT} ${BOOK_JOINS} WHERE b.id = ?`, [result.insertId]);
+    await connection.commit();
     sendResponse(res, 201, rows[0], "Book created successfully");
   } catch (error) {
+    if (connection) {
+      try { await connection.rollback(); } catch {}
+    }
     next(error);
+  } finally {
+    if (connection) {
+      if (identityLockAcquired) {
+        try { await connection.query("SELECT RELEASE_LOCK(?)", [identityLockName]); } catch {}
+      }
+      connection.release();
+    }
   }
 }
 
@@ -304,7 +367,9 @@ async function importBooks(req, res, next) {
     const workbook = XLSX.read(req.file.buffer, { type: "buffer", raw: false });
     const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { defval: "", raw: false });
     if (!rows.length) throw ApiError.badRequest("The selected file has no book rows.");
-    const imported = [];
+    let imported = 0;
+    let created = 0;
+    let merged = 0;
     const errors = [];
     for (let i = 0; i < rows.length; i++) {
       const sourceRow = rows[i];
@@ -316,9 +381,15 @@ async function importBooks(req, res, next) {
       }
       if (!row.title) { errors.push({ row: i + 2, message: "Title is required." }); continue; }
       const connection = await pool.getConnection();
+      let identityLockAcquired = false;
+      let identityLockName = null;
       try {
         await connection.beginTransaction();
         const authorId = await resolveRelation(connection, "authors", row.author_id, row.author);
+        const [authorRows] = authorId
+          ? await connection.query("SELECT name FROM authors WHERE id = ?", [authorId])
+          : [[]];
+        const authorName = authorRows[0]?.name || "";
         const publisherId = await resolveRelation(connection, "publishers", row.publisher_id, row.publisher);
         const categoryId = await resolveRelation(connection, "categories", row.category_id, row.category);
         const copies = Number(row.total_copies || 1);
@@ -331,19 +402,42 @@ async function importBooks(req, res, next) {
         if (year !== null && (!Number.isInteger(year) || year < 0 || year > 9999)) throw new Error("Publication Year must be a valid year.");
         if (price !== null && (!Number.isFinite(price) || price < 0)) throw new Error("Price must be a non-negative number.");
         if (row.acc_no && !/^[A-Za-z0-9._/-]{1,30}$/.test(row.acc_no)) throw new Error("Accession No. must be at most 30 letters, digits, or - / . _ characters.");
-        const [result] = await connection.query(
-          `INSERT INTO books (isbn,title,author_id,publisher_id,category_id,edition,volume,language,publication_place,publication_year,binding,pages,price,bill_details,source,call_number,acc_no,remark,total_copies,available_copies,description)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-          [row.isbn||null,row.title,authorId,publisherId,categoryId,row.edition||null,row.volume||null,row.language||"English",row.publication_place||null,year,row.binding||null,row.pages||null,price,row.bill_details||null,row.source||null,row.call_number||null,row.acc_no||null,row.remark||null,copies,copies,row.description||null],
-        );
+        const isbn = row.isbn || null;
+        const edition = row.edition || null;
+        identityLockName = bookIdentityLockName(row.title, authorName, edition, isbn);
+        const [lockRows] = await connection.query("SELECT GET_LOCK(?, 10) AS acquired", [identityLockName]);
+        if (lockRows[0]?.acquired !== 1) throw new Error("Could not safely lock this book identity. Please retry the row.");
+        identityLockAcquired = true;
+        const matches = await findBookByIdentity(connection, { title: row.title, authorName, edition, isbn });
+
+        if (matches) {
+          await connection.query(
+            `UPDATE books SET total_copies = total_copies + ?, available_copies = available_copies + ?,
+             author_id = COALESCE(author_id, ?) WHERE id = ?`,
+            [copies, copies, authorId, matches.id],
+          );
+          merged += 1;
+        } else {
+          await connection.query(
+            `INSERT INTO books (isbn,title,author_id,publisher_id,category_id,edition,volume,language,publication_place,publication_year,binding,pages,price,bill_details,source,call_number,acc_no,remark,total_copies,available_copies,description)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            [isbn,row.title,authorId,publisherId,categoryId,edition,row.volume||null,row.language||"English",row.publication_place||null,year,row.binding||null,row.pages||null,price,row.bill_details||null,row.source||null,row.call_number||null,row.acc_no||null,row.remark||null,copies,copies,row.description||null],
+          );
+          created += 1;
+        }
         await connection.commit();
-        imported.push(result.insertId);
+        imported += 1;
       } catch (error) {
         await connection.rollback();
-        errors.push({ row: i + 2, message: error.code === "ER_DUP_ENTRY" ? "ISBN or accession number already exists." : error.message });
-      } finally { connection.release(); }
+        errors.push({ row: i + 2, message: error.code === "ER_DUP_ENTRY" ? "Accession number already exists." : error.message });
+      } finally {
+        if (identityLockAcquired) {
+          try { await connection.query("SELECT RELEASE_LOCK(?)", [identityLockName]); } catch {}
+        }
+        connection.release();
+      }
     }
-    sendResponse(res, errors.length ? 207 : 201, { imported: imported.length, failed: errors.length, errors }, `Imported ${imported.length} book(s).${errors.length ? ` ${errors.length} row(s) failed.` : ""}`);
+    sendResponse(res, errors.length ? 207 : 201, { imported, created, merged, failed: errors.length, errors }, `Processed ${imported} book row(s): ${created} created, ${merged} merged.${errors.length ? ` ${errors.length} row(s) failed.` : ""}`);
   } catch (error) { next(error); }
 }
 

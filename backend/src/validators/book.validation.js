@@ -29,6 +29,7 @@ const createBookSchema = z.object({
     isbn: z.string().min(3, "ISBN must contain at least 3 characters.").optional(),
     title: z.string().min(1, "Title is required."),
     author_id: numericStringOptional,
+    author_name: z.string().max(150).optional(),
     publisher_id: numericStringOptional,
     category_id: numericStringOptional,
     edition: z.string().optional(),

@@ -57,6 +57,7 @@ export function BookCard({ book, href, footer }: BookCardProps) {
           <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">{book.title}</h3>
         )}
         <p className="line-clamp-1 text-xs text-muted-foreground">{book.authorName ?? "Unknown author"}</p>
+        {book.edition && <p className="text-xs font-medium text-foreground">Edition: {book.edition}</p>}
         {book.categoryName && (
           <span className="mt-1 w-fit rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
             {book.categoryName}

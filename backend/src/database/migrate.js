@@ -59,6 +59,20 @@ async function migrate() {
     );
     if (!indexes[0].count) await connection.query("ALTER TABLE books ADD UNIQUE INDEX uq_books_acc_no (acc_no)");
 
+    // ISBN alone is not a book identity: different editions may share it.
+    const [uniqueIsbnIndexes] = await connection.query(
+      `SELECT INDEX_NAME
+       FROM INFORMATION_SCHEMA.STATISTICS
+       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'books' AND NON_UNIQUE = 0
+       GROUP BY INDEX_NAME
+       HAVING COUNT(*) = 1 AND SUM(COLUMN_NAME = 'isbn') = 1`,
+      [env.db.database],
+    );
+    for (const { INDEX_NAME: indexName } of uniqueIsbnIndexes) {
+      const safeIndexName = String(indexName).replace(/`/g, "``");
+      await connection.query(`ALTER TABLE books DROP INDEX \`${safeIndexName}\``);
+    }
+
     const userColumns = [
       ["registration_no", "VARCHAR(100) NULL"],
       ["session", "VARCHAR(100) NULL"],

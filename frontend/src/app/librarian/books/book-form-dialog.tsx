@@ -437,6 +437,9 @@ export function BookFormDialog({
           form.authorId,
         );
       }
+      if (!isEditing && form.authorName.trim()) {
+        formData.append("author_name", form.authorName.trim());
+      }
 
       if (form.publisherId) {
         formData.append(
@@ -583,11 +586,7 @@ export function BookFormDialog({
 
       if (result.success) {
         toast.success(
-          `Book ${
-            isEditing
-              ? "updated"
-              : "created"
-          } successfully.`,
+          isEditing ? "Book updated successfully." : result.message || "Book created successfully.",
         );
 
         onOpenChange(false);
