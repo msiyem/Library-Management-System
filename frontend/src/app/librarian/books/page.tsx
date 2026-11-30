@@ -24,6 +24,7 @@ export default async function LibrarianBooksPage({
     availability: sp.availability as BookFilters["availability"],
     page: sp.page ? Number(sp.page) : 1,
     limit: 12,
+    includeArchived: true,
   };
 
   const [booksResult, categoriesResult, publishersResult, authorsResult] = await Promise.all([
@@ -35,7 +36,7 @@ export default async function LibrarianBooksPage({
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Manage Books" description="Add, edit and remove books from the catalog." />
+      <PageHeader title="Manage Books" description="Add, edit, archive, and remove books from the catalog. Archived books stay out of borrowing searches." />
 
       <BookFilterBar categories={categoriesResult.data ?? []} />
 

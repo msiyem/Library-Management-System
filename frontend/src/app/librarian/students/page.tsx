@@ -16,6 +16,7 @@ import {
 import { initials } from "@/lib/utils";
 import { getStudents } from "./actions";
 import { StudentExcelUploadButton } from "./student-excel-upload-button";
+import { StudentStatusButton } from "./student-status-button";
 
 export const metadata: Metadata = { title: "Students" };
 
@@ -53,6 +54,8 @@ export default async function LibrarianStudentsPage({
                   <TableHead>Email</TableHead>
                   <TableHead>Registration Number</TableHead>
                   <TableHead>Department</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Account</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -90,6 +93,8 @@ export default async function LibrarianStudentsPage({
                       <TableCell className="text-muted-foreground">
                         {student.department || "—"}
                       </TableCell>
+                      <TableCell>{student.isActive ? "Active" : "Inactive"}</TableCell>
+                      <TableCell className="text-right"><StudentStatusButton id={student.id} isActive={student.isActive} /></TableCell>
                     </TableRow>
                   );
                 })}

@@ -1,12 +1,15 @@
 const pool = require("../config/db");
 const ApiError = require("../utils/ApiError");
 const { sendResponse } = require("../utils/ApiResponse");
+const { currentAppDate, isValidDateOnly } = require("../utils/date");
 
 const ROW_SELECT = `
   bt.id,
   bt.issue_date AS issueDate,
   bt.return_date AS returnDate,
+  bt.due_date AS dueDate,
   bt.status,
+  (bt.status = 'borrowed' AND bt.due_date < ?) AS isOverdue,
   b.title AS bookTitle, b.isbn AS bookIsbn,
   s.name AS studentName, s.email AS studentEmail,
   l.name AS librarianName
@@ -24,6 +27,7 @@ async function issuedBooksReport(req, res, next) {
   try {
     const [rows] = await pool.query(
       `SELECT ${ROW_SELECT} ${ROW_JOINS} WHERE bt.status = 'borrowed' ORDER BY bt.issue_date DESC`,
+      [currentAppDate()],
     );
     sendResponse(res, 200, { report: "issued-books", count: rows.length, rows }, "Report generated successfully");
   } catch (error) {
@@ -38,12 +42,13 @@ async function returnedBooksReport(req, res, next) {
     if (!from || !to) {
       throw ApiError.badRequest("Both 'from' and 'to' dates are required, e.g. ?from=2026-01-01&to=2026-01-31");
     }
+    if (!isValidDateOnly(from) || !isValidDateOnly(to) || from > to) throw ApiError.badRequest("Enter a valid inclusive date range.");
 
     const [rows] = await pool.query(
       `SELECT ${ROW_SELECT} ${ROW_JOINS}
        WHERE bt.status = 'returned' AND bt.return_date BETWEEN ? AND ?
        ORDER BY bt.return_date DESC`,
-      [from, to],
+      [currentAppDate(), from, to],
     );
 
     sendResponse(
@@ -70,7 +75,7 @@ async function studentHistoryReport(req, res, next) {
 
     const [rows] = await pool.query(
       `SELECT ${ROW_SELECT} ${ROW_JOINS} WHERE bt.student_id = ? ORDER BY bt.issue_date DESC`,
-      [studentId],
+      [currentAppDate(), studentId],
     );
 
     sendResponse(
@@ -87,11 +92,12 @@ async function studentHistoryReport(req, res, next) {
 /** Books issued on a specific day (defaults to today). */
 async function dailyIssuedReport(req, res, next) {
   try {
-    const date = req.query.date || new Date().toISOString().slice(0, 10);
+    const date = req.query.date || currentAppDate();
+    if (!isValidDateOnly(date)) throw ApiError.badRequest("Enter a valid date using YYYY-MM-DD.");
 
     const [rows] = await pool.query(
       `SELECT ${ROW_SELECT} ${ROW_JOINS} WHERE bt.issue_date = ? ORDER BY bt.id DESC`,
-      [date],
+      [currentAppDate(), date],
     );
 
     sendResponse(res, 200, { report: "daily-issued", date, count: rows.length, rows }, "Report generated successfully");
@@ -103,15 +109,18 @@ async function dailyIssuedReport(req, res, next) {
 /** Books issued in a specific month (defaults to the current month/year). */
 async function monthlyIssuedReport(req, res, next) {
   try {
-    const now = new Date();
-    const year = Number(req.query.year) || now.getFullYear();
-    const month = Number(req.query.month) || now.getMonth() + 1; // 1-12
+    const today = currentAppDate();
+    const year = Number(req.query.year) || Number(today.slice(0, 4));
+    const month = Number(req.query.month) || Number(today.slice(5, 7)); // 1-12
+    if (!Number.isInteger(year) || year < 1000 || year > 9999 || !Number.isInteger(month) || month < 1 || month > 12) {
+      throw ApiError.badRequest("Enter a valid year and month.");
+    }
 
     const [rows] = await pool.query(
       `SELECT ${ROW_SELECT} ${ROW_JOINS}
        WHERE YEAR(bt.issue_date) = ? AND MONTH(bt.issue_date) = ?
        ORDER BY bt.issue_date DESC`,
-      [year, month],
+      [currentAppDate(), year, month],
     );
 
     sendResponse(

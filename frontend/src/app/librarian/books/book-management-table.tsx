@@ -61,7 +61,7 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
     try {
       const result = await deleteBookAction(deleteTarget.id);
       if (result.success) {
-        toast.success("Book deleted.");
+        toast.success("Book removed from the active catalog.");
         setDeleteTarget(null);
         router.refresh();
       } else {
@@ -135,12 +135,12 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
                       {book.availableCopies}/{book.totalCopies}
                     </TableCell>
                     <TableCell>
-                      <AvailabilityBadge availableCopies={book.availableCopies} />
+                      {book.isActive ? <AvailabilityBadge availableCopies={book.availableCopies} /> : <span className="text-xs font-medium text-muted-foreground">Archived</span>}
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
                         <Button variant="ghost" size="icon" className="size-8" onClick={() => openEdit(book)}>
-                          <Pencil className="size-3.5" />
+                        <Pencil className="size-3.5" />
                         </Button>
                         <Button
                           variant="ghost"
@@ -183,8 +183,8 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
         loading={deleting}
         variant="destructive"
         title="Delete book?"
-        description={`This will permanently remove "${deleteTarget?.title}" from the catalog.`}
-        confirmLabel="Delete"
+        description={`If "${deleteTarget?.title}" has borrowing history or requests, it will be archived and kept for historical records. Otherwise it will be permanently removed.`}
+        confirmLabel="Archive / Remove"
       />
     </div>
   );

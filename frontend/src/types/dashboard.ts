@@ -7,10 +7,15 @@ export interface LibrarianDashboard {
   borrowedBooks: number;
   issuedToday: number;
   returnedToday: number;
+  pendingRequests: number;
+  overdueBooks: number;
+  borrowingPeriodDays: number;
 }
 
 export interface StudentDashboard {
   currentlyBorrowed: number;
   totalBorrowed: number;
-  recentlyBorrowed: Pick<BorrowResponse, "id" | "issueDate" | "returnDate" | "status" | "bookId" | "bookTitle" | "bookCover">[];
+  recentlyBorrowed: Pick<BorrowResponse, "id" | "issueDate" | "dueDate" | "returnDate" | "status" | "bookId" | "bookTitle" | "bookCover">[];
+  overdueCount: number;
+  overdueBooks: { id: number; dueDate: string; daysOverdue: number; bookId: number; bookTitle: string }[];
 }

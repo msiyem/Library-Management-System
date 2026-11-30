@@ -24,5 +24,6 @@ export interface StudentSummary {
   registrationNo?: string | null;
   session?: string | null;
   department?: string | null;
+  isActive: boolean;
   createdAt: string;
 }

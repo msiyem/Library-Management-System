@@ -5,6 +5,7 @@ type Tone = "success" | "warning" | "danger";
 
 const STATUS_TONE: Record<string, Tone> = {
   borrowed: "warning",
+  overdue: "danger",
   returned: "success",
   pending: "warning",
   accepted: "success",
@@ -13,6 +14,7 @@ const STATUS_TONE: Record<string, Tone> = {
 
 const STATUS_LABEL: Record<string, string> = {
   borrowed: "Borrowed",
+  overdue: "Overdue",
   returned: "Returned",
   pending: "Pending",
   accepted: "Accepted",

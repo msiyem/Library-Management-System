@@ -11,6 +11,7 @@ export async function getStudents(params: { search?: string; page?: number; limi
 > {
   try {
     const query = new URLSearchParams();
+    query.set("include_inactive", "1");
     if (params.search) query.set("search", params.search);
     query.set("page", String(params.page ?? 1));
     query.set("limit", String(params.limit ?? 15));
@@ -60,5 +61,13 @@ export async function importStudentsFromExcel(formData: FormData): Promise<Actio
     path: "users/students/import",
     method: "POST",
     formData,
+  });
+}
+
+export async function setStudentActiveAction(id: number, isActive: boolean): Promise<ActionResult<StudentSummary>> {
+  return private_api_call<StudentSummary>({
+    path: `users/students/${id}/status`,
+    method: "PATCH",
+    body: { is_active: isActive },
   });
 }

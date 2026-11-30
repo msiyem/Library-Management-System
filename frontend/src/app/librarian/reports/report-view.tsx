@@ -28,9 +28,9 @@ export function ReportView() {
   const [to, setTo] = useState("");
   const [student, setStudent] = useState<ComboboxOption | null>(null);
   const [date, setDate] = useState(todayIsoDate());
-  const now = new Date();
-  const [year, setYear] = useState(String(now.getFullYear()));
-  const [month, setMonth] = useState(String(now.getMonth() + 1));
+  const today = todayIsoDate();
+  const [year, setYear] = useState(today.slice(0, 4));
+  const [month, setMonth] = useState(String(Number(today.slice(5, 7))));
 
   const [loading, setLoading] = useState(false);
   const [hasGenerated, setHasGenerated] = useState(false);
@@ -141,7 +141,7 @@ export function ReportView() {
                   <tr key={idx} className="border-b last:border-0 hover:bg-muted/30">
                     {columns.map((col) => (
                       <td key={col} className="whitespace-nowrap px-4 py-2">
-                        {row[col] === null || row[col] === undefined ? "-" : String(row[col])}
+                        {col === "isOverdue" ? (row[col] ? "Overdue" : "On time") : row[col] === null || row[col] === undefined ? "-" : String(row[col])}
                       </td>
                     ))}
                   </tr>

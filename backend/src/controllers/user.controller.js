@@ -6,7 +6,7 @@ const XLSX = require("xlsx");
 const { hashPassword } = require("../utils/hash");
 const logger = require("../config/logger");
 
-const STUDENT_SELECT = `id, name, email, phone, registration_no AS registrationNo, session, department, created_at AS createdAt`;
+const STUDENT_SELECT = `id, name, email, phone, registration_no AS registrationNo, session, department, is_active AS isActive, created_at AS createdAt`;
 
 const STUDENT_HEADERS = ["First Name", "Last Name", "Email Address", "Password", "Registration No.", "Session", "Dept."];
 
@@ -121,6 +121,7 @@ async function listStudents(req, res, next) {
 
     const conditions = ["role = 'student'"];
     const values = [];
+    if (req.query.include_inactive !== "1") conditions.push("is_active = 1");
 
     if (search) {
       conditions.push("(name LIKE ? OR email LIKE ?)");
@@ -154,4 +155,19 @@ async function getStudent(req, res, next) {
   }
 }
 
-module.exports = { listStudents, getStudent, importStudents };
+async function updateStudentStatus(req, res, next) {
+  try {
+    const { id } = req.params;
+    const [result] = await pool.query("UPDATE users SET is_active = ? WHERE id = ? AND role = 'student'", [req.body.is_active ? 1 : 0, id]);
+    if (!result.affectedRows) {
+      const [rows] = await pool.query("SELECT id FROM users WHERE id = ? AND role = 'student'", [id]);
+      if (!rows.length) throw ApiError.notFound("Student not found.");
+    }
+    const [rows] = await pool.query(`SELECT ${STUDENT_SELECT} FROM users WHERE id = ?`, [id]);
+    sendResponse(res, 200, rows[0], req.body.is_active ? "Student account activated." : "Student account deactivated.");
+  } catch (error) {
+    next(error);
+  }
+}
+
+module.exports = { listStudents, getStudent, importStudents, updateStudentStatus };

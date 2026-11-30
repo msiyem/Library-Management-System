@@ -58,6 +58,10 @@ export function IssueBookDialog() {
       toast.error("Please select an issue date.");
       return;
     }
+    if (issueDate > todayIsoDate()) {
+      toast.error("Issue date cannot be in the future.");
+      return;
+    }
 
     setIssuing(true);
     try {

@@ -63,6 +63,7 @@ async function migrate() {
       ["registration_no", "VARCHAR(100) NULL"],
       ["session", "VARCHAR(100) NULL"],
       ["department", "VARCHAR(100) NULL"],
+      ["is_active", "TINYINT(1) NOT NULL DEFAULT 1"],
     ];
     for (const [column, definition] of userColumns) {
       const [rows] = await connection.query(
@@ -82,6 +83,68 @@ async function migrate() {
       );
       if (!existingRegistrationIndexes[0].count) {
         await connection.query("ALTER TABLE users ADD UNIQUE INDEX users_registration_no_unique (registration_no)");
+      }
+    }
+
+    // Additive circulation/history improvements. Existing transaction due dates use the
+    // 15-day period already presented by the legacy UI, anchored to issue_date.
+    const additiveColumns = [
+      ["books", "is_active", "TINYINT(1) NOT NULL DEFAULT 1"],
+      ["borrow_transactions", "due_date", "DATE NULL"],
+      ["borrow_requests", "rejection_reason", "VARCHAR(1000) NULL"],
+    ];
+    for (const [table, column, definition] of additiveColumns) {
+      const [rows] = await connection.query(
+        "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+        [env.db.database, table, column],
+      );
+      if (!rows[0].count) await connection.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
+    }
+
+    await connection.query("UPDATE borrow_transactions SET due_date = DATE_ADD(issue_date, INTERVAL 15 DAY) WHERE due_date IS NULL");
+    const [dueIndex] = await connection.query(
+      "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'borrow_transactions' AND INDEX_NAME = 'idx_borrow_due_date'",
+      [env.db.database],
+    );
+    if (!dueIndex[0].count) await connection.query("ALTER TABLE borrow_transactions ADD INDEX idx_borrow_due_date (due_date, status)");
+    await connection.query("ALTER TABLE borrow_transactions MODIFY COLUMN due_date DATE NOT NULL");
+
+    await connection.query(`CREATE TABLE IF NOT EXISTS library_settings (
+      id TINYINT UNSIGNED PRIMARY KEY,
+      borrowing_period_days SMALLINT UNSIGNED NOT NULL DEFAULT 15,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB`);
+    await connection.query("INSERT IGNORE INTO library_settings (id, borrowing_period_days) VALUES (1, 15)");
+
+    // Replace destructive/relationship-erasing FK actions in older installations.
+    const restrictiveForeignKeys = [
+      ["borrow_transactions", "book_id", "books", "id", "fk_borrow_transactions_book_id"],
+      ["borrow_transactions", "student_id", "users", "id", "fk_borrow_transactions_student_id"],
+      ["borrow_requests", "book_id", "books", "id", "fk_borrow_requests_book_id"],
+      ["borrow_requests", "student_id", "users", "id", "fk_borrow_requests_student_id"],
+      ["books", "author_id", "authors", "id", "fk_books_author_id"],
+      ["books", "publisher_id", "publishers", "id", "fk_books_publisher_id"],
+      ["books", "category_id", "categories", "id", "fk_books_category_id"],
+    ];
+    for (const [table, column, referencedTable, referencedColumn, fallbackName] of restrictiveForeignKeys) {
+      const [foreignKeys] = await connection.query(
+        `SELECT k.CONSTRAINT_NAME, r.DELETE_RULE
+         FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE k
+         JOIN INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS r
+           ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
+         WHERE k.CONSTRAINT_SCHEMA = ? AND k.TABLE_NAME = ? AND k.COLUMN_NAME = ?
+           AND k.REFERENCED_TABLE_NAME = ? AND k.REFERENCED_COLUMN_NAME = ?`,
+        [env.db.database, table, column, referencedTable, referencedColumn],
+      );
+      if (foreignKeys.length === 0) {
+        await connection.query(`ALTER TABLE \`${table}\` ADD CONSTRAINT \`${fallbackName}\` FOREIGN KEY (\`${column}\`) REFERENCES \`${referencedTable}\`(\`${referencedColumn}\`) ON DELETE RESTRICT ON UPDATE CASCADE`);
+      }
+      for (const fk of foreignKeys) {
+        if (fk.DELETE_RULE !== "RESTRICT" && fk.DELETE_RULE !== "NO ACTION") {
+          const name = String(fk.CONSTRAINT_NAME).replace(/`/g, "``");
+          await connection.query(`ALTER TABLE \`${table}\` DROP FOREIGN KEY \`${name}\``);
+          await connection.query(`ALTER TABLE \`${table}\` ADD CONSTRAINT \`${name}\` FOREIGN KEY (\`${column}\`) REFERENCES \`${referencedTable}\`(\`${referencedColumn}\`) ON DELETE RESTRICT ON UPDATE CASCADE`);
+        }
       }
     }
 

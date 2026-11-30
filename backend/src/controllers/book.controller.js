@@ -15,6 +15,7 @@ const BOOK_SELECT = `
   b.shelf_number AS shelfNumber,
   b.total_copies AS totalCopies,
   b.available_copies AS availableCopies,
+  b.is_active AS isActive,
   b.description,
   b.cover_image AS coverImage,
   b.created_at AS createdAt,
@@ -91,9 +92,11 @@ async function createBook(req, res, next) {
 }
 
 async function updateBook(req, res, next) {
+  const connection = await pool.getConnection();
   try {
     const { id } = req.params;
-    const [existingRows] = await pool.query(`SELECT * FROM books WHERE id = ?`, [id]);
+    await connection.beginTransaction();
+    const [existingRows] = await connection.query(`SELECT * FROM books WHERE id = ? FOR UPDATE`, [id]);
     const existing = existingRows[0];
     if (!existing) throw ApiError.notFound("Book not found.");
 
@@ -134,7 +137,8 @@ async function updateBook(req, res, next) {
     if (req.body.total_copies !== undefined) {
       const newTotal = Number(req.body.total_copies);
       const currentlyBorrowed = existing.total_copies - existing.available_copies;
-      const newAvailable = Math.max(0, newTotal - currentlyBorrowed);
+      if (newTotal < currentlyBorrowed) throw ApiError.conflict(`Total copies cannot be lower than the ${currentlyBorrowed} copies currently borrowed.`);
+      const newAvailable = newTotal - currentlyBorrowed;
       fields.push("total_copies = ?", "available_copies = ?");
       values.push(newTotal, newAvailable);
     }
@@ -151,41 +155,57 @@ async function updateBook(req, res, next) {
 
     if (fields.length > 0) {
       values.push(id);
-      await pool.query(`UPDATE books SET ${fields.join(", ")} WHERE id = ?`, values);
+      await connection.query(`UPDATE books SET ${fields.join(", ")} WHERE id = ?`, values);
     }
 
+    await connection.commit();
     const [rows] = await pool.query(`SELECT ${BOOK_SELECT} ${BOOK_JOINS} WHERE b.id = ?`, [id]);
     sendResponse(res, 200, rows[0], "Book updated successfully");
   } catch (error) {
+    try { await connection.rollback(); } catch (_) { /* transaction may not have started */ }
     next(error);
+  } finally {
+    connection.release();
   }
 }
 
 async function deleteBook(req, res, next) {
+  const connection = await pool.getConnection();
   try {
     const { id } = req.params;
-
-    const [activeBorrows] = await pool.query(
+    await connection.beginTransaction();
+    const [bookRows] = await connection.query(`SELECT id, is_active, cover_image FROM books WHERE id = ? FOR UPDATE`, [id]);
+    if (!bookRows.length) throw ApiError.notFound("Book not found.");
+    const [activeBorrows] = await connection.query(
       `SELECT COUNT(*) AS count FROM borrow_transactions WHERE book_id = ? AND status = 'borrowed'`,
       [id],
     );
     if (activeBorrows[0].count > 0) {
       throw ApiError.conflict("This book has copies currently borrowed and cannot be deleted.");
     }
+    const [[history]] = await connection.query(
+      `SELECT (SELECT COUNT(*) FROM borrow_transactions WHERE book_id = ?) +
+              (SELECT COUNT(*) FROM borrow_requests WHERE book_id = ?) AS count`, [id, id],
+    );
+    if (history.count > 0) {
+      await connection.query(`UPDATE books SET is_active = 0 WHERE id = ?`, [id]);
+      await connection.commit();
+      return sendResponse(res, 200, null, "Book archived because it has borrowing history or requests.");
+    }
+    await connection.query(`DELETE FROM books WHERE id = ?`, [id]);
+    await connection.commit();
 
-    const [existingRows] = await pool.query(`SELECT cover_image FROM books WHERE id = ?`, [id]);
-    if (existingRows.length === 0) throw ApiError.notFound("Book not found.");
-
-    await pool.query(`DELETE FROM books WHERE id = ?`, [id]);
-
-    if (existingRows[0].cover_image) {
-      const oldPath = path.join(__dirname, "..", "..", existingRows[0].cover_image);
+    if (bookRows[0].cover_image) {
+      const oldPath = path.join(__dirname, "..", "..", bookRows[0].cover_image);
       fs.unlink(oldPath, () => {});
     }
 
     sendResponse(res, 200, null, "Book deleted successfully");
   } catch (error) {
+    try { await connection.rollback(); } catch (_) { /* transaction may not have started */ }
     next(error);
+  } finally {
+    connection.release();
   }
 }
 
@@ -194,12 +214,13 @@ async function listBooks(req, res, next) {
     const { q, isbn, author, publisher, category, availability } = req.query;
     const { page, limit, offset } = getPagination(req.query, 12);
 
-    const conditions = [];
+    const canViewArchived = req.user.role === "librarian" && req.query.include_archived === "true";
+    const conditions = canViewArchived ? [] : ["b.is_active = 1"];
     const values = [];
 
     if (q) {
-      conditions.push("(b.title LIKE ? OR b.isbn LIKE ? OR a.name LIKE ?)");
-      values.push(`%${q}%`, `%${q}%`, `%${q}%`);
+      conditions.push("(b.title LIKE ? OR b.isbn LIKE ? OR b.acc_no LIKE ? OR a.name LIKE ?)");
+      values.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
     }
     if (isbn) {
       conditions.push("b.isbn LIKE ?");
@@ -245,7 +266,7 @@ async function listBooks(req, res, next) {
 async function getBook(req, res, next) {
   try {
     const { id } = req.params;
-    const [rows] = await pool.query(`SELECT ${BOOK_SELECT} ${BOOK_JOINS} WHERE b.id = ?`, [id]);
+    const [rows] = await pool.query(`SELECT ${BOOK_SELECT} ${BOOK_JOINS} WHERE b.id = ? AND b.is_active = 1`, [id]);
     if (rows.length === 0) throw ApiError.notFound("Book not found.");
     sendResponse(res, 200, rows[0], "Book fetched successfully");
   } catch (error) {

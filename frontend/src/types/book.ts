@@ -18,6 +18,7 @@ export interface BookResponse {
   shelfNumber?: string | null;
   totalCopies: number;
   availableCopies: number;
+  isActive: boolean;
   description?: string | null;
   coverImage?: string | null;
   createdAt: string;
@@ -37,6 +38,7 @@ export interface BookFilters {
   publisher?: string;
   category?: string;
   availability?: "available" | "borrowed";
+  includeArchived?: boolean;
   page?: number;
   limit?: number;
 }

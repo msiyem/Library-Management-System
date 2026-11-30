@@ -7,6 +7,8 @@ const PUBLISHER_SELECT = `id, name, created_at AS createdAt, updated_at AS updat
 async function createPublisher(req, res, next) {
   try {
     const { name } = req.body;
+    const [duplicate] = await pool.query("SELECT id FROM publishers WHERE LOWER(name) = LOWER(?) LIMIT 1", [name]);
+    if (duplicate.length) throw ApiError.conflict("A publisher with this name already exists.");
     const [result] = await pool.query(`INSERT INTO publishers (name) VALUES (?)`, [name]);
     const [rows] = await pool.query(`SELECT ${PUBLISHER_SELECT} FROM publishers WHERE id = ?`, [result.insertId]);
     sendResponse(res, 201, rows[0], "Publisher created successfully");
@@ -22,6 +24,8 @@ async function updatePublisher(req, res, next) {
     if (existing.length === 0) throw ApiError.notFound("Publisher not found.");
 
     if (req.body.name !== undefined) {
+      const [duplicate] = await pool.query("SELECT id FROM publishers WHERE LOWER(name) = LOWER(?) AND id <> ? LIMIT 1", [req.body.name, id]);
+      if (duplicate.length) throw ApiError.conflict("A publisher with this name already exists.");
       await pool.query(`UPDATE publishers SET name = ? WHERE id = ?`, [req.body.name, id]);
     }
 
@@ -35,6 +39,8 @@ async function updatePublisher(req, res, next) {
 async function deletePublisher(req, res, next) {
   try {
     const { id } = req.params;
+    const [books] = await pool.query("SELECT id FROM books WHERE publisher_id = ? LIMIT 1", [id]);
+    if (books.length) throw ApiError.conflict("This publisher is assigned to one or more books. Reassign the books before deleting the publisher.");
     const [result] = await pool.query(`DELETE FROM publishers WHERE id = ?`, [id]);
     if (result.affectedRows === 0) throw ApiError.notFound("Publisher not found.");
     sendResponse(res, 200, null, "Publisher deleted successfully");

@@ -40,7 +40,7 @@ async function login(req, res, next) {
     const { email, password } = req.body;
 
     const [rows] = await pool.query(
-      `SELECT id, name, email, password, role, phone, created_at AS createdAt, updated_at AS updatedAt
+      `SELECT id, name, email, password, role, phone, is_active AS isActive, created_at AS createdAt, updated_at AS updatedAt
        FROM users WHERE email = ? LIMIT 1`,
       [email],
     );
@@ -54,6 +54,7 @@ async function login(req, res, next) {
     if (!isMatch) {
       throw ApiError.unauthorized("Invalid email or password.");
     }
+    if (!user.isActive) throw ApiError.unauthorized("This account is inactive. Contact a librarian for assistance.");
 
     const token = signToken({ id: user.id, role: user.role, email: user.email, name: user.name });
     delete user.password;

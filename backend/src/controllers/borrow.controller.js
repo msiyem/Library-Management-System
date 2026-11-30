@@ -2,16 +2,18 @@ const pool = require("../config/db");
 const ApiError = require("../utils/ApiError");
 const { sendResponse } = require("../utils/ApiResponse");
 const { getPagination, buildMeta } = require("../utils/pagination");
+const { currentAppDate, addDaysToDate } = require("../utils/date");
 
 const MAX_ACTIVE_BORROWS = 5;
 
 const BORROW_SELECT = `
   bt.id,
   bt.issue_date AS issueDate,
+  bt.due_date AS dueDate,
   bt.return_date AS returnDate,
   bt.status,
   bt.created_at AS createdAt,
-  b.id AS bookId, b.title AS bookTitle, b.isbn AS bookIsbn, b.cover_image AS bookCover,
+  b.id AS bookId, b.title AS bookTitle, b.isbn AS bookIsbn, b.acc_no AS bookAccNo, b.cover_image AS bookCover,
   s.id AS studentId, s.name AS studentName, s.email AS studentEmail,
   l.id AS librarianId, l.name AS librarianName
 `;
@@ -33,6 +35,7 @@ const REQUEST_SELECT = `
   s.id AS studentId, s.name AS studentName, s.email AS studentEmail,
   l.id AS librarianId, l.name AS librarianName,
   bt.issue_date AS issueDate, bt.return_date AS returnDate, bt.status AS borrowStatus
+  , bt.due_date AS dueDate, br.rejection_reason AS rejectionReason
 `;
 
 const REQUEST_JOINS = `
@@ -45,10 +48,11 @@ const REQUEST_JOINS = `
 
 async function ensureStudentCanBorrow(connection, studentId) {
   // Lock the student row to serialize simultaneous borrowing attempts by that student.
-  const [studentRows] = await connection.query(`SELECT id, role FROM users WHERE id = ? FOR UPDATE`, [studentId]);
+  const [studentRows] = await connection.query(`SELECT id, role, is_active AS isActive FROM users WHERE id = ? FOR UPDATE`, [studentId]);
   if (studentRows.length === 0 || studentRows[0].role !== "student") {
     throw ApiError.badRequest("The selected user is not a valid student.");
   }
+  if (!studentRows[0].isActive) throw ApiError.conflict("This student account is inactive and cannot borrow books.");
 
   const [countRows] = await connection.query(
     `SELECT COUNT(*) AS activeBorrows FROM borrow_transactions WHERE student_id = ? AND status = 'borrowed'`,
@@ -63,13 +67,14 @@ async function issueBook(req, res, next) {
   const connection = await pool.getConnection();
   try {
     const { book_id, student_id, issue_date } = req.body;
+    if (issue_date > currentAppDate()) throw ApiError.badRequest("Issue date cannot be in the future.");
 
     await connection.beginTransaction();
 
     await ensureStudentCanBorrow(connection, student_id);
 
     const [bookRows] = await connection.query(
-      `SELECT id, available_copies FROM books WHERE id = ? FOR UPDATE`,
+      `SELECT id, available_copies, is_active FROM books WHERE id = ? FOR UPDATE`,
       [book_id],
     );
     const book = bookRows[0];
@@ -77,18 +82,24 @@ async function issueBook(req, res, next) {
       await connection.rollback();
       throw ApiError.notFound("Book not found.");
     }
+    if (!book.is_active) throw ApiError.conflict("This book is archived and cannot be issued.");
     if (book.available_copies <= 0) {
       await connection.rollback();
       throw ApiError.conflict("No copies of this book are currently available.");
     }
 
+    const [duplicateRows] = await connection.query(`SELECT id FROM borrow_transactions WHERE book_id = ? AND student_id = ? AND status = 'borrowed' LIMIT 1`, [book_id, student_id]);
+    if (duplicateRows.length) throw ApiError.conflict("The student already has this book borrowed.");
+    const [periodRows] = await connection.query("SELECT borrowing_period_days FROM library_settings WHERE id = 1");
+    const period = periodRows[0]?.borrowing_period_days || 15;
     const [result] = await connection.query(
-      `INSERT INTO borrow_transactions (book_id, student_id, librarian_id, issue_date, status)
-       VALUES (?, ?, ?, ?, 'borrowed')`,
-      [book_id, student_id, req.user.id, issue_date],
+      `INSERT INTO borrow_transactions (book_id, student_id, librarian_id, issue_date, due_date, status)
+       VALUES (?, ?, ?, ?, ?, 'borrowed')`,
+      [book_id, student_id, req.user.id, issue_date, addDaysToDate(issue_date, period)],
     );
 
-    await connection.query(`UPDATE books SET available_copies = available_copies - 1 WHERE id = ?`, [book_id]);
+    const [availabilityUpdate] = await connection.query(`UPDATE books SET available_copies = available_copies - 1 WHERE id = ? AND available_copies > 0 AND is_active = 1`, [book_id]);
+    if (!availabilityUpdate.affectedRows) throw ApiError.conflict("No available copies remain for this book.");
 
     await connection.commit();
 
@@ -117,7 +128,7 @@ async function borrowBook(req, res, next) {
 
     // Lock the book row so simultaneous requests cannot over-issue its copies.
     const [bookRows] = await connection.query(
-      `SELECT id, available_copies FROM books WHERE id = ? FOR UPDATE`,
+      `SELECT id, available_copies, is_active FROM books WHERE id = ? FOR UPDATE`,
       [book_id],
     );
     const book = bookRows[0];
@@ -125,6 +136,7 @@ async function borrowBook(req, res, next) {
       await connection.rollback();
       throw ApiError.notFound("Book not found.");
     }
+    if (!book.is_active) throw ApiError.conflict("This book is archived and cannot be borrowed.");
     if (book.available_copies <= 0) {
       await connection.rollback();
       throw ApiError.conflict("No copies of this book are currently available.");
@@ -139,12 +151,15 @@ async function borrowBook(req, res, next) {
       throw ApiError.conflict("You have already borrowed this book. Please return it before borrowing it again.");
     }
 
+    const issueDate = currentAppDate();
+    const [periodRows] = await connection.query("SELECT borrowing_period_days FROM library_settings WHERE id = 1");
+    const period = periodRows[0]?.borrowing_period_days || 15;
     const [result] = await connection.query(
-      `INSERT INTO borrow_transactions (book_id, student_id, issue_date, status)
-       VALUES (?, ?, CURDATE(), 'borrowed')`,
-      [book_id, req.user.id],
+      `INSERT INTO borrow_transactions (book_id, student_id, issue_date, due_date, status) VALUES (?, ?, ?, ?, 'borrowed')`,
+      [book_id, req.user.id, issueDate, addDaysToDate(issueDate, period)],
     );
-    await connection.query(`UPDATE books SET available_copies = available_copies - 1 WHERE id = ?`, [book_id]);
+    const [availabilityUpdate] = await connection.query(`UPDATE books SET available_copies = available_copies - 1 WHERE id = ? AND available_copies > 0 AND is_active = 1`, [book_id]);
+    if (!availabilityUpdate.affectedRows) throw ApiError.conflict("No available copies remain for this book.");
 
     await connection.commit();
 
@@ -167,12 +182,14 @@ async function createBorrowRequest(req, res, next) {
   try {
     const { book_id } = req.body;
     await connection.beginTransaction();
+    await ensureStudentCanBorrowForRequest(connection, req.user.id);
 
     const [bookRows] = await connection.query(
-      `SELECT id, available_copies FROM books WHERE id = ? FOR UPDATE`,
+      `SELECT id, available_copies, is_active FROM books WHERE id = ? FOR UPDATE`,
       [book_id],
     );
     if (bookRows.length === 0) throw ApiError.notFound("Book not found.");
+    if (!bookRows[0].is_active) throw ApiError.conflict("This book is archived and cannot be requested.");
     if (bookRows[0].available_copies <= 0) {
       throw ApiError.conflict("No copies of this book are currently available.");
     }
@@ -207,6 +224,12 @@ async function createBorrowRequest(req, res, next) {
   } finally {
     connection.release();
   }
+}
+
+async function ensureStudentCanBorrowForRequest(connection, studentId) {
+  const [rows] = await connection.query("SELECT id, role, is_active FROM users WHERE id = ? FOR UPDATE", [studentId]);
+  if (!rows.length || rows[0].role !== "student") throw ApiError.badRequest("A valid student account is required.");
+  if (!rows[0].is_active) throw ApiError.conflict("This student account is inactive and cannot request books.");
 }
 
 async function getBorrowRequests(req, res, next, studentId) {
@@ -261,9 +284,10 @@ async function processBorrowRequest(req, res, next, outcome) {
     if (request.status !== "pending") throw ApiError.conflict("This borrow request has already been processed.");
 
     if (outcome === "rejected") {
+      const reason = req.body.reason;
       await connection.query(
-        `UPDATE borrow_requests SET status = 'rejected', approved_by = ?, approved_at = NOW() WHERE id = ?`,
-        [req.user.id, requestId],
+        `UPDATE borrow_requests SET status = 'rejected', rejection_reason = ?, approved_by = ?, approved_at = NOW() WHERE id = ?`,
+        [reason, req.user.id, requestId],
       );
       await connection.commit();
       const [rows] = await pool.query(`SELECT ${REQUEST_SELECT} ${REQUEST_JOINS} WHERE br.id = ?`, [requestId]);
@@ -271,8 +295,9 @@ async function processBorrowRequest(req, res, next, outcome) {
     }
 
     await ensureStudentCanBorrow(connection, request.student_id);
-    const [bookRows] = await connection.query(`SELECT id, available_copies FROM books WHERE id = ? FOR UPDATE`, [request.book_id]);
+    const [bookRows] = await connection.query(`SELECT id, available_copies, is_active FROM books WHERE id = ? FOR UPDATE`, [request.book_id]);
     if (bookRows.length === 0) throw ApiError.notFound("Book not found.");
+    if (!bookRows[0].is_active) throw ApiError.conflict("This book is archived and cannot be issued.");
     if (bookRows[0].available_copies <= 0) throw ApiError.conflict("This book is no longer available.");
 
     const [activeBorrowRows] = await connection.query(
@@ -281,12 +306,16 @@ async function processBorrowRequest(req, res, next, outcome) {
     );
     if (activeBorrowRows.length > 0) throw ApiError.conflict("The student already has this book borrowed.");
 
+    const issueDate = currentAppDate();
+    const [periodRows] = await connection.query("SELECT borrowing_period_days FROM library_settings WHERE id = 1");
+    const period = periodRows[0]?.borrowing_period_days || 15;
     const [borrowResult] = await connection.query(
-      `INSERT INTO borrow_transactions (book_id, student_id, librarian_id, issue_date, status)
-       VALUES (?, ?, ?, CURDATE(), 'borrowed')`,
-      [request.book_id, request.student_id, req.user.id],
+      `INSERT INTO borrow_transactions (book_id, student_id, librarian_id, issue_date, due_date, status)
+       VALUES (?, ?, ?, ?, ?, 'borrowed')`,
+      [request.book_id, request.student_id, req.user.id, issueDate, addDaysToDate(issueDate, period)],
     );
-    await connection.query(`UPDATE books SET available_copies = available_copies - 1 WHERE id = ?`, [request.book_id]);
+    const [availabilityUpdate] = await connection.query(`UPDATE books SET available_copies = available_copies - 1 WHERE id = ? AND available_copies > 0 AND is_active = 1`, [request.book_id]);
+    if (!availabilityUpdate.affectedRows) throw ApiError.conflict("No available copies remain for this book.");
     await connection.query(
       `UPDATE borrow_requests
        SET status = 'accepted', approved_by = ?, approved_at = NOW(), borrow_transaction_id = ? WHERE id = ?`,
@@ -330,12 +359,11 @@ async function returnBook(req, res, next) {
     }
 
     await connection.query(
-      `UPDATE borrow_transactions SET status = 'returned', return_date = CURDATE() WHERE id = ?`,
-      [id],
+      `UPDATE borrow_transactions SET status = 'returned', return_date = ? WHERE id = ?`,
+      [currentAppDate(), id],
     );
-    await connection.query(`UPDATE books SET available_copies = available_copies + 1 WHERE id = ?`, [
-      transaction.book_id,
-    ]);
+    const [availabilityUpdate] = await connection.query(`UPDATE books SET available_copies = available_copies + 1 WHERE id = ? AND available_copies < total_copies`, [transaction.book_id]);
+    if (!availabilityUpdate.affectedRows) throw ApiError.conflict("Book copy availability is inconsistent; contact a librarian.");
 
     await connection.commit();
 

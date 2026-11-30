@@ -18,4 +18,6 @@ export interface BorrowRequestResponse {
   issueDate?: string | null;
   returnDate?: string | null;
   borrowStatus?: "borrowed" | "returned" | null;
+  dueDate?: string | null;
+  rejectionReason?: string | null;
 }

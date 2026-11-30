@@ -12,3 +12,7 @@ export async function getLibrarianDashboard(): Promise<ActionResult<LibrarianDas
     return { success: false, data: null, message: "Failed to load dashboard" };
   }
 }
+
+export async function updateBorrowingPeriod(days: number): Promise<ActionResult<{ borrowingPeriodDays: number }>> {
+  return private_api_call({ path: "settings/borrowing-period", method: "PATCH", body: { borrowing_period_days: days } });
+}

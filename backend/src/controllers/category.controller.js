@@ -7,6 +7,8 @@ const CATEGORY_SELECT = `id, name, description, created_at AS createdAt, updated
 async function createCategory(req, res, next) {
   try {
     const { name, description } = req.body;
+    const [duplicate] = await pool.query("SELECT id FROM categories WHERE LOWER(name) = LOWER(?) LIMIT 1", [name]);
+    if (duplicate.length) throw ApiError.conflict("A category with this name already exists.");
     const [result] = await pool.query(`INSERT INTO categories (name, description) VALUES (?, ?)`, [
       name,
       description || null,
@@ -27,6 +29,8 @@ async function updateCategory(req, res, next) {
     const fields = [];
     const values = [];
     if (req.body.name !== undefined) {
+      const [duplicate] = await pool.query("SELECT id FROM categories WHERE LOWER(name) = LOWER(?) AND id <> ? LIMIT 1", [req.body.name, id]);
+      if (duplicate.length) throw ApiError.conflict("A category with this name already exists.");
       fields.push("name = ?");
       values.push(req.body.name);
     }
@@ -49,6 +53,8 @@ async function updateCategory(req, res, next) {
 async function deleteCategory(req, res, next) {
   try {
     const { id } = req.params;
+    const [books] = await pool.query("SELECT id FROM books WHERE category_id = ? LIMIT 1", [id]);
+    if (books.length) throw ApiError.conflict("This category is assigned to one or more books. Reassign the books before deleting the category.");
     const [result] = await pool.query(`DELETE FROM categories WHERE id = ?`, [id]);
     if (result.affectedRows === 0) throw ApiError.notFound("Category not found.");
     sendResponse(res, 200, null, "Category deleted successfully");

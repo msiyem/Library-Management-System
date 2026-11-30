@@ -51,7 +51,7 @@ export function BookFilterBar({ categories }: BookFilterBarProps) {
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search title, ISBN, author..."
+          placeholder="Search title, ISBN, accession number, author..."
           className="pl-9"
         />
       </div>

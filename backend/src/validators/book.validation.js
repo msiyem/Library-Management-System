@@ -75,6 +75,7 @@ const listBooksSchema = z.object({
     publisher: z.string().optional(),
     category: z.string().optional(),
     availability: z.enum(["available", "borrowed"]).optional(),
+    include_archived: z.enum(["true", "false"]).optional(),
     page: z.string().optional(),
     limit: z.string().optional(),
   }),

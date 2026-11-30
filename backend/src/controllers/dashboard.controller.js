@@ -1,5 +1,6 @@
 const pool = require("../config/db");
 const { sendResponse } = require("../utils/ApiResponse");
+const { currentAppDate } = require("../utils/date");
 
 async function librarianDashboard(req, res, next) {
   try {
@@ -7,7 +8,7 @@ async function librarianDashboard(req, res, next) {
       `SELECT COUNT(*) AS totalBooks,
               COALESCE(SUM(total_copies), 0) AS totalCopies,
               COALESCE(SUM(available_copies), 0) AS availableBooks
-       FROM books`,
+       FROM books WHERE is_active = 1`,
     );
 
     const [[borrowedAgg]] = await pool.query(
@@ -22,6 +23,13 @@ async function librarianDashboard(req, res, next) {
       `SELECT COUNT(*) AS returnedToday FROM borrow_transactions WHERE return_date = CURDATE()`,
     );
 
+    const [[pendingRequestsAgg]] = await pool.query("SELECT COUNT(*) AS pendingRequests FROM borrow_requests WHERE status = 'pending'");
+    const [[overdueAgg]] = await pool.query(
+      "SELECT COUNT(*) AS overdueBooks FROM borrow_transactions WHERE status = 'borrowed' AND due_date < ?",
+      [currentAppDate()],
+    );
+    const [[settings]] = await pool.query("SELECT borrowing_period_days AS borrowingPeriodDays FROM library_settings WHERE id = 1");
+
     sendResponse(
       res,
       200,
@@ -32,6 +40,9 @@ async function librarianDashboard(req, res, next) {
         borrowedBooks: borrowedAgg.borrowedBooks,
         issuedToday: issuedTodayAgg.issuedToday,
         returnedToday: returnedTodayAgg.returnedToday,
+        pendingRequests: pendingRequestsAgg.pendingRequests,
+        overdueBooks: overdueAgg.overdueBooks,
+        borrowingPeriodDays: settings.borrowingPeriodDays,
       },
       "Librarian dashboard fetched successfully",
     );
@@ -55,14 +66,24 @@ async function studentDashboard(req, res, next) {
     );
 
     const [recentlyBorrowed] = await pool.query(
-      `SELECT bt.id, bt.issue_date AS issueDate, bt.return_date AS returnDate, bt.status,
+      `SELECT bt.id, bt.issue_date AS issueDate, bt.due_date AS dueDate, bt.return_date AS returnDate, bt.status,
+              (bt.status = 'borrowed' AND bt.due_date < ?) AS isOverdue,
               b.id AS bookId, b.title AS bookTitle, b.cover_image AS bookCover
        FROM borrow_transactions bt
        JOIN books b ON b.id = bt.book_id
        WHERE bt.student_id = ?
        ORDER BY bt.issue_date DESC, bt.id DESC
        LIMIT 5`,
-      [studentId],
+      [currentAppDate(), studentId],
+    );
+
+    const [overdueBooks] = await pool.query(
+      `SELECT bt.id, bt.due_date AS dueDate, DATEDIFF(?, bt.due_date) AS daysOverdue,
+              b.id AS bookId, b.title AS bookTitle
+       FROM borrow_transactions bt JOIN books b ON b.id = bt.book_id
+       WHERE bt.student_id = ? AND bt.status = 'borrowed' AND bt.due_date < ?
+       ORDER BY bt.due_date ASC, bt.id ASC`,
+      [currentAppDate(), studentId, currentAppDate()],
     );
 
     sendResponse(
@@ -72,6 +93,8 @@ async function studentDashboard(req, res, next) {
         currentlyBorrowed: currentAgg.currentlyBorrowed,
         totalBorrowed: totalAgg.totalBorrowed,
         recentlyBorrowed,
+        overdueBooks,
+        overdueCount: overdueBooks.length,
       },
       "Student dashboard fetched successfully",
     );

@@ -33,4 +33,10 @@ const changePasswordSchema = z.object({
   params: z.object({}).optional(),
 });
 
-module.exports = { loginSchema, registerSchema, changePasswordSchema };
+const studentStatusSchema = z.object({
+  body: z.object({ is_active: z.coerce.boolean() }),
+  query: z.object({}).optional(),
+  params: z.object({ id: z.coerce.number().int().positive() }),
+});
+
+module.exports = { loginSchema, registerSchema, changePasswordSchema, studentStatusSchema };

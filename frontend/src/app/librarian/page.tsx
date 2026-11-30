@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BookCheck, BookOpen, CalendarCheck, CalendarClock, ClipboardList, Library, Undo2 } from "lucide-react";
+import { AlertTriangle, BookCheck, BookOpen, CalendarCheck, CalendarClock, ClipboardList, Library, Undo2 } from "lucide-react";
 
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
@@ -8,6 +8,7 @@ import { ErrorState } from "@/components/shared/error-state";
 import { Button } from "@/components/ui/button";
 import { getLibrarianDashboard } from "./actions";
 import { getCachedUser } from "@/lib/current-user";
+import { BorrowingPeriodControl } from "./borrowing-period-control";
 
 export const metadata: Metadata = { title: "Librarian Dashboard" };
 
@@ -39,9 +40,13 @@ export default async function LibrarianDashboardPage() {
         <StatCard title="Currently Borrowed" value={data.borrowedBooks} icon={<CalendarClock className="size-5" />} tone="warning" />
         <StatCard title="Issued Today" value={data.issuedToday} icon={<CalendarCheck className="size-5" />} />
         <StatCard title="Returned Today" value={data.returnedToday} icon={<Undo2 className="size-5" />} />
+        <StatCard title="Pending Requests" value={data.pendingRequests} icon={<ClipboardList className="size-5" />} tone={data.pendingRequests ? "warning" : undefined} />
+        <StatCard title="Overdue Books" value={data.overdueBooks} icon={<AlertTriangle className="size-5" />} tone={data.overdueBooks ? "destructive" : undefined} />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <BorrowingPeriodControl days={data.borrowingPeriodDays} />
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Button variant="outline" className="h-auto flex-col gap-2 py-4" asChild>
           <Link href="/librarian/borrow">
             <CalendarClock className="size-5" />
@@ -51,8 +56,11 @@ export default async function LibrarianDashboardPage() {
         <Button variant="outline" className="h-auto flex-col gap-2 py-4" asChild>
           <Link href="/librarian/requests">
             <ClipboardList className="size-5" />
-            Borrow Requests
+            Pending Requests ({data.pendingRequests})
           </Link>
+        </Button>
+        <Button variant="outline" className="h-auto flex-col gap-2 py-4" asChild>
+          <Link href="/librarian/records"><AlertTriangle className="size-5" />Borrowing Records ({data.overdueBooks} overdue)</Link>
         </Button>
         <Button variant="outline" className="h-auto flex-col gap-2 py-4" asChild>
           <Link href="/librarian/books">

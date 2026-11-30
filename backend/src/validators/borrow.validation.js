@@ -1,12 +1,17 @@
 const { z } = require("zod");
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
+const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must use YYYY-MM-DD format.").refine((value) => {
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}, "Enter a valid calendar date.");
 
 const issueBookSchema = z.object({
   body: z.object({
     book_id: z.coerce.number().int().positive("A valid book is required."),
     student_id: z.coerce.number().int().positive("A valid student is required."),
-    issue_date: z.string().min(1, "Issue date is required."), // "YYYY-MM-DD"
+    issue_date: dateOnly,
   }),
   query: z.object({}).optional(),
   params: z.object({}).optional(),
@@ -22,6 +27,12 @@ const selfIssueBookSchema = z.object({
 
 const returnBookSchema = z.object({
   body: z.object({}).optional(),
+  query: z.object({}).optional(),
+  params: idParam,
+});
+
+const rejectBorrowRequestSchema = z.object({
+  body: z.object({ reason: z.string().trim().min(1, "A rejection reason is required.").max(1000, "Rejection reason must be at most 1000 characters.") }),
   query: z.object({}).optional(),
   params: idParam,
 });
@@ -57,6 +68,7 @@ module.exports = {
   issueBookSchema,
   selfIssueBookSchema,
   returnBookSchema,
+  rejectBorrowRequestSchema,
   listBorrowSchema,
   borrowRequestSchema,
   listBorrowRequestSchema,

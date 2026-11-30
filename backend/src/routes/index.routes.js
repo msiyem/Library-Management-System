@@ -10,5 +10,6 @@ router.use("/publishers", require("./publisher.routes"));
 router.use("/borrow", require("./borrow.routes"));
 router.use("/dashboard", require("./dashboard.routes"));
 router.use("/reports", require("./report.routes"));
+router.use("/settings", require("./settings.routes"));
 
 module.exports = router;

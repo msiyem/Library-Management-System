@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
   registration_no VARCHAR(100) UNIQUE,
   session VARCHAR(100),
   department VARCHAR(100),
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
@@ -60,13 +61,14 @@ CREATE TABLE IF NOT EXISTS books (
   shelf_number VARCHAR(50),
   total_copies INT NOT NULL DEFAULT 1,
   available_copies INT NOT NULL DEFAULT 1,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
   description TEXT,
   cover_image VARCHAR(500),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (author_id) REFERENCES authors(id) ON DELETE SET NULL,
-  FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE SET NULL,
-  FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL,
+  FOREIGN KEY (author_id) REFERENCES authors(id) ON DELETE RESTRICT,
+  FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE RESTRICT,
+  FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE RESTRICT,
   INDEX idx_books_title (title),
   INDEX idx_books_isbn (isbn),
   UNIQUE INDEX uq_books_acc_no (acc_no)
@@ -78,16 +80,18 @@ CREATE TABLE IF NOT EXISTS borrow_transactions (
   student_id INT NOT NULL,
   librarian_id INT,
   issue_date DATE NOT NULL,
+  due_date DATE NOT NULL,
   return_date DATE,
   status ENUM('borrowed', 'returned') NOT NULL DEFAULT 'borrowed',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
-  FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE RESTRICT,
+  FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE RESTRICT,
   FOREIGN KEY (librarian_id) REFERENCES users(id) ON DELETE SET NULL,
   INDEX idx_borrow_status (status),
   INDEX idx_borrow_student (student_id),
-  INDEX idx_borrow_issue_date (issue_date)
+  INDEX idx_borrow_issue_date (issue_date),
+  INDEX idx_borrow_due_date (due_date, status)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS borrow_requests (
@@ -95,16 +99,28 @@ CREATE TABLE IF NOT EXISTS borrow_requests (
   book_id INT NOT NULL,
   student_id INT NOT NULL,
   status ENUM('pending', 'accepted', 'rejected') NOT NULL DEFAULT 'pending',
+  rejection_reason VARCHAR(1000),
   approved_by INT,
   approved_at DATETIME,
   borrow_transaction_id INT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
-  FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE RESTRICT,
+  FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE RESTRICT,
   FOREIGN KEY (approved_by) REFERENCES users(id) ON DELETE SET NULL,
   FOREIGN KEY (borrow_transaction_id) REFERENCES borrow_transactions(id) ON DELETE SET NULL,
   INDEX idx_borrow_request_status (status),
   INDEX idx_borrow_request_student (student_id),
   INDEX idx_borrow_request_book (book_id)
 ) ENGINE=InnoDB;
+
+-- Configurable circulation defaults. Fifteen days matches the legacy UI convention.
+CREATE TABLE IF NOT EXISTS library_settings (
+  id TINYINT UNSIGNED PRIMARY KEY,
+  borrowing_period_days SMALLINT UNSIGNED NOT NULL DEFAULT 15,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT chk_library_settings_singleton CHECK (id = 1),
+  CONSTRAINT chk_borrowing_period_positive CHECK (borrowing_period_days > 0)
+) ENGINE=InnoDB;
+
+INSERT IGNORE INTO library_settings (id, borrowing_period_days) VALUES (1, 15);
