@@ -1,13 +1,22 @@
 import { redirect } from "next/navigation";
 import { getCookie } from "@/lib/cookies";
 import { ROLE_HOME } from "@/lib/const";
+import { getCurrentUser } from "@/actions/get-current-user";
+import { endSession } from "@/actions/auth-session";
 
 export default async function AuthLayout({ children }: { children: React.ReactNode }) {
   const token = await getCookie("token");
-  const role = await getCookie("role");
 
   if (token) {
-    redirect(role && ROLE_HOME[role] ? ROLE_HOME[role] : "/");
+    const result = await getCurrentUser();
+
+    if (result.success && result.data) {
+      redirect(ROLE_HOME[result.data.role] || "/");
+    }
+
+    // An expired or revoked token should not trap the user in a redirect loop
+    // or prevent the login page from rendering.
+    await endSession();
   }
 
   return (

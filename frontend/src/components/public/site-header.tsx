@@ -4,11 +4,13 @@ import { BookMarked } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { getCachedUser } from "@/lib/current-user";
+import { getCookie } from "@/lib/cookies";
 import { APP_NAME } from "@/lib/const";
 import { SiteUserMenu } from "./site-user-menu";
 
 export async function SiteHeader() {
-  const user = await getCachedUser();
+  const token = await getCookie("token");
+  const user = token ? await getCachedUser() : null;
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
