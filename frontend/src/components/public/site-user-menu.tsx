@@ -37,9 +37,9 @@ export function SiteUserMenu({ user }: { user: UserResponse }) {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-primary outline-none transition hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
+      <DropdownMenuTrigger className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-white outline-none transition hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-sky-300">
         <Avatar className="size-6">
-          <AvatarFallback className="text-[10px]">{initials(user.name)}</AvatarFallback>
+          <AvatarFallback className="bg-sky-400 text-[10px] text-slate-950">{initials(user.name)}</AvatarFallback>
         </Avatar>
         <span className="hidden sm:inline">{user.name}</span>
         <ChevronDown className="size-4" />
