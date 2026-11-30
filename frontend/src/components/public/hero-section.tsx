@@ -41,15 +41,8 @@ export function HeroSection() {
                 <ArrowRight className="size-4" />
               </Link>
             </Button>
-            <Button
-              size="lg"
-              variant="outline"
-              className="border-white/45 bg-white/10 text-white backdrop-blur-sm hover:bg-white/20 hover:text-white"
-              asChild
-            >
-              <Link href="/auth/register">Create an account</Link>
-            </Button>
           </div>
+          <p className="mt-4 text-sm text-white/75">Need a student account? Contact a librarian to register.</p>
         </div>
       </div>
     </section>

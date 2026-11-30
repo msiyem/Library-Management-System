@@ -6,6 +6,29 @@ import { ActionResult, PagedResult } from "@/types/api";
 import { StudentSummary } from "@/types/user";
 import { BorrowResponse } from "@/types/borrow";
 
+export interface CreateStudentInput {
+  firstName: string;
+  lastName: string;
+  email: string;
+  password: string;
+  registrationNo: string;
+  session: string;
+  department: string;
+}
+
+export async function createStudentAction(input: CreateStudentInput): Promise<ActionResult<StudentSummary>> {
+  try {
+    return await private_api_call<StudentSummary>({
+      path: "users/students",
+      method: "POST",
+      body: input,
+    });
+  } catch (error) {
+    console.error("createStudentAction failed:", error);
+    return { success: false, data: null, message: error instanceof Error ? error.message : "Could not create student account." };
+  }
+}
+
 export async function getStudents(params: { search?: string; page?: number; limit?: number }): Promise<
   ActionResult<PagedResult<StudentSummary>>
 > {

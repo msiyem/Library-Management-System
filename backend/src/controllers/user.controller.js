@@ -74,7 +74,7 @@ async function importStudents(req, res, next) {
 
       try {
         const [existing] = await pool.query(
-          "SELECT email, registration_no FROM users WHERE email = ? OR registration_no = ? LIMIT 1",
+          "SELECT email, registration_no FROM users WHERE LOWER(email) = LOWER(?) OR LOWER(registration_no) = LOWER(?) LIMIT 1",
           [record.email, record.registrationNo],
         );
         if (existing.length) {
@@ -115,7 +115,7 @@ async function createStudent(req, res, next) {
   try {
     const { firstName, lastName, email, password, registrationNo, session, department } = req.body;
     const [existing] = await pool.query(
-      "SELECT email, registration_no FROM users WHERE email = ? OR LOWER(registration_no) = LOWER(?) LIMIT 1",
+      "SELECT email, registration_no FROM users WHERE LOWER(email) = LOWER(?) OR LOWER(registration_no) = LOWER(?) LIMIT 1",
       [email, registrationNo],
     );
     if (existing.length) {

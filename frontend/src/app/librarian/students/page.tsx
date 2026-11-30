@@ -16,6 +16,7 @@ import {
 import { initials } from "@/lib/utils";
 import { getStudents } from "./actions";
 import { StudentExcelUploadButton } from "./student-excel-upload-button";
+import { AddStudentButton } from "./add-student-dialog";
 import { StudentStatusButton } from "./student-status-button";
 
 export const metadata: Metadata = { title: "Students" };
@@ -34,7 +35,8 @@ export default async function LibrarianStudentsPage({
 
       <EntitySearchBar placeholder="Search by name or email..." />
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <AddStudentButton />
         <StudentExcelUploadButton />
       </div>
 

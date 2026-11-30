@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { BookMarked, Loader2 } from "lucide-react";
@@ -84,10 +83,7 @@ export function LoginForm({ redirectTo }: { redirectTo?: string }) {
         </form>
 
         <p className="mt-4 text-center text-sm text-muted-foreground">
-         Don't have any account ?{" "}
-          <Link href="/auth/register" className="font-medium text-primary underline-offset-4 hover:underline">
-            Register 
-          </Link>
+          Need a student account? Contact a librarian to register.
         </p>
       </CardContent>
     </Card>
