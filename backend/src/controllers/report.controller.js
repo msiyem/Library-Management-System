@@ -10,6 +10,7 @@ const ROW_SELECT = `
   bt.due_date AS dueDate,
   bt.status,
   (bt.status = 'borrowed' AND bt.due_date < ?) AS isOverdue,
+  bt.book_copy_id AS bookCopyId, bc.accession_number AS accessionNumber,
   b.title AS bookTitle, b.isbn AS bookIsbn,
   s.name AS studentName, s.email AS studentEmail,
   l.name AS librarianName
@@ -19,6 +20,7 @@ const ROW_JOINS = `
   FROM borrow_transactions bt
   JOIN books b ON b.id = bt.book_id
   JOIN users s ON s.id = bt.student_id
+  LEFT JOIN book_copies bc ON bc.id = bt.book_copy_id
   LEFT JOIN users l ON l.id = bt.librarian_id
 `;
 

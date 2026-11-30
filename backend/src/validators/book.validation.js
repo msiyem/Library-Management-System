@@ -24,9 +24,31 @@ const bookFields = {
   bill_details: optionalText,
   source: optionalText,
   call_number: optionalText,
-  acc_no: z.string().regex(/^[A-Za-z0-9._/-]{1,30}$/, "Accession number must be at most 30 letters, digits, or - / . _ characters.").optional().or(z.literal("")),
   remark: optionalText,
 };
+
+const newCopiesSchema = z.preprocess((value) => {
+  if (typeof value !== "string") return value;
+  try { return JSON.parse(value); } catch { return value; }
+}, z.array(z.object({
+  accessionNumber: z.string().trim().regex(/^[A-Za-z0-9._/-]{1,30}$/, "Each copy needs a valid accession number."),
+  shelfNumber: z.string().trim().max(50).optional().default(""),
+  acquisitionDate: z.string().refine((value) => {
+    if (value === "") return true;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const [year, month, day] = value.split("-").map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  }, "Enter a valid acquisition date in YYYY-MM-DD format.").optional().default(""),
+  remarks: z.string().trim().max(2000).optional().default(""),
+})).min(1, "At least one physical copy with an accession number is required.").superRefine((copies, context) => {
+  const seen = new Set();
+  copies.forEach((copy, index) => {
+    const normalized = copy.accessionNumber.toLowerCase();
+    if (seen.has(normalized)) context.addIssue({ code: z.ZodIssueCode.custom, path: [index, "accessionNumber"], message: "Accession numbers must be unique in this submission." });
+    seen.add(normalized);
+  });
+}));
 
 const createBookSchema = z.object({
   body: z.object({
@@ -39,7 +61,7 @@ const createBookSchema = z.object({
     edition: optionalEdition,
     language: z.string().optional(),
     shelf_number: z.string().optional(),
-    total_copies: z.coerce.number().int().min(1, "Total copies must be at least 1.").default(1),
+    copies: newCopiesSchema,
     description: z.string().optional(),
     ...bookFields,
   }),
@@ -57,7 +79,6 @@ const updateBookSchema = z.object({
     edition: optionalEdition,
     language: z.string().optional(),
     shelf_number: z.string().optional(),
-    total_copies: z.coerce.number().int().min(1).optional(),
     description: z.string().optional(),
     ...bookFields,
   }),

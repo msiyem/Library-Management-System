@@ -62,6 +62,12 @@ npm run dev        # starts the server with nodemon
 
 Server runs on `http://localhost:5000` by default. All API routes are mounted under `/api/v1`.
 
+### Physical copy tracking migration
+
+Run `npm run migrate` from `backend/` against an existing database before starting the updated application. The migration preserves existing books, requests, and loan rows. Existing loans keep `book_copy_id = NULL` and are shown as legacy transactions whose physical copy was not recorded; no accession numbers are generated for them. Existing aggregate copy counts are retained in `books.legacy_untracked_copies` and `books.legacy_untracked_available_copies`, while the normal inventory counters become counts of registered `book_copies` only.
+
+Librarians can register known available legacy stock by entering its real accession number and selecting the legacy registration option in the book copy manager. New acquisitions should be added without that option. Each spreadsheet import row represents exactly one physical copy and must include an `Accession Number`; do not provide multiple numbers in one cell. The default borrowing period remains 15 days in `library_settings` (row `id = 1`).
+
 ## Authentication
 
 Every route requires a valid JWT **except** `POST /api/v1/auth/register` and

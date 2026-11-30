@@ -18,6 +18,9 @@ export interface BookResponse {
   shelfNumber?: string | null;
   totalCopies: number;
   availableCopies: number;
+  borrowedCopies?: number;
+  legacyUntrackedCopies?: number;
+  legacyUntrackedAvailableCopies?: number;
   isActive: boolean;
   description?: string | null;
   coverImage?: string | null;

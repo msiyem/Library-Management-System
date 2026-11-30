@@ -45,7 +45,7 @@ export function BorrowRecordsTable({ borrows, showStudent = true }: BorrowRecord
             <TableRow key={b.id}>
               <TableCell className="font-medium">{b.bookTitle}</TableCell>
               <TableCell className="text-muted-foreground">
-                {b.bookAccNo || "-"}
+                {b.accessionNumber || "Legacy transaction — physical copy not recorded"}
               </TableCell>
               {showStudent && (
                 <TableCell>

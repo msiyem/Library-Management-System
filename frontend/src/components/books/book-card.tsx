@@ -73,6 +73,7 @@ export function BookCard({ book, href, footer }: BookCardProps) {
         <p className="mt-1 text-xs text-muted-foreground">
           {book.availableCopies} of {book.totalCopies} available
         </p>
+        {href && <Link className="mt-2 text-sm font-medium text-primary hover:underline" href={href}>View Details</Link>}
 
         {footer && <div className="mt-auto pt-3">{footer}</div>}
       </div>

@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS books (
   shelf_number VARCHAR(50),
   total_copies INT NOT NULL DEFAULT 1,
   available_copies INT NOT NULL DEFAULT 1,
+  legacy_untracked_copies INT NOT NULL DEFAULT 0,
+  legacy_untracked_available_copies INT NOT NULL DEFAULT 0,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
   description TEXT,
   cover_image VARCHAR(500),
@@ -74,9 +76,27 @@ CREATE TABLE IF NOT EXISTS books (
   UNIQUE INDEX uq_books_acc_no (acc_no)
 ) ENGINE=InnoDB;
 
+-- One row per physical copy. Legacy books.acc_no is retained and is not copied here.
+CREATE TABLE IF NOT EXISTS book_copies (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  book_id INT NOT NULL,
+  accession_number VARCHAR(30) NULL,
+  status ENUM('available', 'borrowed', 'lost', 'damaged', 'maintenance', 'archived') NOT NULL DEFAULT 'available',
+  shelf_number VARCHAR(50),
+  acquisition_date DATE,
+  remarks TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_book_copies_accession_number (accession_number),
+  UNIQUE KEY uq_book_copies_id_book (id, book_id),
+  INDEX idx_book_copies_book_status (book_id, status),
+  FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS borrow_transactions (
   id INT AUTO_INCREMENT PRIMARY KEY,
   book_id INT NOT NULL,
+  book_copy_id INT NULL,
   student_id INT NOT NULL,
   librarian_id INT,
   issue_date DATE NOT NULL,
@@ -86,6 +106,7 @@ CREATE TABLE IF NOT EXISTS borrow_transactions (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE RESTRICT,
+  FOREIGN KEY (book_copy_id, book_id) REFERENCES book_copies(id, book_id) ON DELETE RESTRICT,
   FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE RESTRICT,
   FOREIGN KEY (librarian_id) REFERENCES users(id) ON DELETE SET NULL,
   INDEX idx_borrow_status (status),
@@ -97,6 +118,7 @@ CREATE TABLE IF NOT EXISTS borrow_transactions (
 CREATE TABLE IF NOT EXISTS borrow_requests (
   id INT AUTO_INCREMENT PRIMARY KEY,
   book_id INT NOT NULL,
+  book_copy_id INT NULL,
   student_id INT NOT NULL,
   status ENUM('pending', 'accepted', 'rejected') NOT NULL DEFAULT 'pending',
   rejection_reason VARCHAR(1000),
@@ -106,6 +128,7 @@ CREATE TABLE IF NOT EXISTS borrow_requests (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE RESTRICT,
+  FOREIGN KEY (book_copy_id, book_id) REFERENCES book_copies(id, book_id) ON DELETE RESTRICT,
   FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE RESTRICT,
   FOREIGN KEY (approved_by) REFERENCES users(id) ON DELETE SET NULL,
   FOREIGN KEY (borrow_transaction_id) REFERENCES borrow_transactions(id) ON DELETE SET NULL,

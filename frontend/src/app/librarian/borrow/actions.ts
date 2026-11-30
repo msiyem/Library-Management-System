@@ -29,6 +29,7 @@ export async function getActiveBorrows(params: { page?: number; limit?: number; 
 
 export async function issueBookAction(input: {
   bookId: number;
+  bookCopyId: number;
   studentId: number;
   issueDate: string;
 }): Promise<ActionResult<BorrowResponse>> {
@@ -36,7 +37,7 @@ export async function issueBookAction(input: {
     return await private_api_call<BorrowResponse>({
       path: "borrow/issue",
       method: "POST",
-      body: { book_id: input.bookId, student_id: input.studentId, issue_date: input.issueDate },
+      body: { book_id: input.bookId, book_copy_id: input.bookCopyId, student_id: input.studentId, issue_date: input.issueDate },
     });
   } catch (error) {
     console.error("issueBookAction failed:", error);

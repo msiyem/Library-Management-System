@@ -9,10 +9,29 @@ const { authorize } = require("../middlewares/rbac.middleware");
 const { validate } = require("../middlewares/validate.middleware");
 const { upload } = require("../middlewares/upload.middleware");
 const { createBookSchema, updateBookSchema, bookIdParamSchema, listBooksSchema } = require("../validators/book.validation");
+const {
+  listBookCopiesSchema,
+  addBookCopiesSchema,
+  updateBookCopySchema,
+  copyIdParamSchema,
+  searchBookCopiesSchema,
+} = require("../validators/book-copy.validation");
+const {
+  listBookCopies,
+  searchBookCopies,
+  addBookCopies,
+  updateBookCopy,
+  archiveOrDeleteBookCopy,
+} = require("../controllers/book-copy.controller");
 
 router.use(authenticate);
 
 router.get("/", validate(listBooksSchema), listBooks);
+router.get("/copies/search", authorize("librarian"), validate(searchBookCopiesSchema), searchBookCopies);
+router.get("/:id/copies", authorize("librarian", "student"), validate(listBookCopiesSchema), listBookCopies);
+router.post("/:id/copies", authorize("librarian"), validate(addBookCopiesSchema), addBookCopies);
+router.patch("/copies/:copyId", authorize("librarian"), validate(updateBookCopySchema), updateBookCopy);
+router.delete("/copies/:copyId", authorize("librarian"), validate(copyIdParamSchema), archiveOrDeleteBookCopy);
 router.get("/:id", validate(bookIdParamSchema), getBook);
 router.post("/import", authorize("librarian"), spreadsheetUpload, importBooks);
 

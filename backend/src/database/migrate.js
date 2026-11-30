@@ -47,6 +47,19 @@ async function migrate() {
       );
       if (!rows[0].count) await connection.query(`ALTER TABLE books ADD COLUMN ${column} ${definition}`);
     }
+    const [legacyCopyColumns] = await connection.query(
+      "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'books' AND COLUMN_NAME IN ('legacy_untracked_copies', 'legacy_untracked_available_copies')",
+      [env.db.database],
+    );
+    const existingLegacyCopyColumns = new Set(legacyCopyColumns.map((row) => row.COLUMN_NAME));
+    if (!existingLegacyCopyColumns.has("legacy_untracked_copies")) {
+      await connection.query("ALTER TABLE books ADD COLUMN legacy_untracked_copies INT NOT NULL DEFAULT 0");
+      await connection.query("UPDATE books SET legacy_untracked_copies = total_copies");
+    }
+    if (!existingLegacyCopyColumns.has("legacy_untracked_available_copies")) {
+      await connection.query("ALTER TABLE books ADD COLUMN legacy_untracked_available_copies INT NOT NULL DEFAULT 0");
+      await connection.query("UPDATE books SET legacy_untracked_available_copies = available_copies");
+    }
     await connection.query("ALTER TABLE books MODIFY COLUMN acc_no VARCHAR(30) NULL");
     const [isbnColumns] = await connection.query(
       "SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'books' AND COLUMN_NAME = 'isbn'",
@@ -59,15 +72,18 @@ async function migrate() {
     );
     if (!indexes[0].count) await connection.query("ALTER TABLE books ADD UNIQUE INDEX uq_books_acc_no (acc_no)");
 
-    // Editions are ordinal numbers. Convert legacy values such as "5th" to 5;
-    // discard nonnumeric labels rather than silently storing an invalid edition.
+    // Editions are stored as ordinal numbers in the current schema. Older installs
+    // may contain labels such as "2nd"; extract the numeric prefix before casting
+    // so strict SQL modes do not reject the suffix as a truncated integer.
     const [editionColumns] = await connection.query(
       "SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'books' AND COLUMN_NAME = 'edition'",
       [env.db.database],
     );
     if (editionColumns[0] && editionColumns[0].DATA_TYPE !== "int") {
-      await connection.query("UPDATE books SET edition = CAST(TRIM(edition) AS UNSIGNED) WHERE edition IS NOT NULL AND TRIM(edition) REGEXP '^[0-9]+'");
-      await connection.query("UPDATE books SET edition = NULL WHERE edition IS NOT NULL AND TRIM(edition) NOT REGEXP '^[0-9]+'");
+      await connection.query(`UPDATE books
+        SET edition = CAST(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(edition)), ' edition', ''), 'st', ''), 'nd', ''), 'rd', ''), 'th', '') AS UNSIGNED)
+        WHERE edition IS NOT NULL AND LOWER(TRIM(edition)) REGEXP '^[0-9]+(st|nd|rd|th)?( edition)?$'`);
+      await connection.query("UPDATE books SET edition = NULL WHERE edition IS NOT NULL AND LOWER(TRIM(edition)) NOT REGEXP '^[0-9]+(st|nd|rd|th)?( edition)?$'");
       await connection.query("ALTER TABLE books MODIFY COLUMN edition INT UNSIGNED NULL");
     }
 
@@ -117,6 +133,8 @@ async function migrate() {
     const additiveColumns = [
       ["books", "is_active", "TINYINT(1) NOT NULL DEFAULT 1"],
       ["borrow_transactions", "due_date", "DATE NULL"],
+      ["borrow_transactions", "book_copy_id", "INT NULL"],
+      ["borrow_requests", "book_copy_id", "INT NULL"],
       ["borrow_requests", "rejection_reason", "VARCHAR(1000) NULL"],
     ];
     for (const [table, column, definition] of additiveColumns) {
@@ -128,12 +146,44 @@ async function migrate() {
     }
 
     await connection.query("UPDATE borrow_transactions SET due_date = DATE_ADD(issue_date, INTERVAL 15 DAY) WHERE due_date IS NULL");
+    await connection.query(`UPDATE books b
+      LEFT JOIN (
+        SELECT book_id, COUNT(*) AS total_copies, SUM(status = 'available') AS available_copies
+        FROM book_copies WHERE status <> 'archived' GROUP BY book_id
+      ) c ON c.book_id = b.id
+      SET b.total_copies = COALESCE(c.total_copies, 0),
+          b.available_copies = COALESCE(c.available_copies, 0)`);
     const [dueIndex] = await connection.query(
       "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'borrow_transactions' AND INDEX_NAME = 'idx_borrow_due_date'",
       [env.db.database],
     );
     if (!dueIndex[0].count) await connection.query("ALTER TABLE borrow_transactions ADD INDEX idx_borrow_due_date (due_date, status)");
     await connection.query("ALTER TABLE borrow_transactions MODIFY COLUMN due_date DATE NOT NULL");
+
+    const [copyIndexes] = await connection.query(
+      "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'book_copies' AND INDEX_NAME = 'uq_book_copies_id_book'",
+      [env.db.database],
+    );
+    if (!copyIndexes[0].count) await connection.query("ALTER TABLE book_copies ADD UNIQUE INDEX uq_book_copies_id_book (id, book_id)");
+    const [copyForeignKey] = await connection.query(
+      "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE WHERE CONSTRAINT_SCHEMA = ? AND TABLE_NAME = 'borrow_transactions' AND CONSTRAINT_NAME = 'fk_borrow_transactions_book_copy' AND COLUMN_NAME = 'book_copy_id' AND REFERENCED_TABLE_NAME = 'book_copies'",
+      [env.db.database],
+    );
+    if (!copyForeignKey[0].count) {
+      await connection.query(`ALTER TABLE borrow_transactions
+        ADD CONSTRAINT fk_borrow_transactions_book_copy
+        FOREIGN KEY (book_copy_id, book_id) REFERENCES book_copies(id, book_id) ON DELETE RESTRICT ON UPDATE CASCADE`);
+    }
+    const [requestCopyForeignKey] = await connection.query(
+      "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE WHERE CONSTRAINT_SCHEMA = ? AND TABLE_NAME = 'borrow_requests' AND CONSTRAINT_NAME = 'fk_borrow_requests_book_copy' AND COLUMN_NAME = 'book_copy_id' AND REFERENCED_TABLE_NAME = 'book_copies'",
+      [env.db.database],
+    );
+    if (!requestCopyForeignKey[0].count) {
+      await connection.query(`ALTER TABLE borrow_requests
+        ADD CONSTRAINT fk_borrow_requests_book_copy
+        FOREIGN KEY (book_copy_id, book_id) REFERENCES book_copies(id, book_id) ON DELETE RESTRICT ON UPDATE CASCADE`);
+    }
+    await connection.query("ALTER TABLE book_copies MODIFY COLUMN accession_number VARCHAR(30) NULL");
 
     await connection.query(`CREATE TABLE IF NOT EXISTS library_settings (
       id TINYINT UNSIGNED PRIMARY KEY,

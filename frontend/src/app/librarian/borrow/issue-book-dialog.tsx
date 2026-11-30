@@ -18,6 +18,7 @@ import TextInput from "@/components/app_inputs/text_input";
 import { getBooks } from "@/actions/book-actions";
 import { searchStudentsAction } from "@/actions/student-actions";
 import { issueBookAction } from "./actions";
+import { getBookCopiesAction, type BookCopyResponse } from "../books/actions";
 import { todayIsoDate } from "@/lib/utils";
 
 export function IssueBookDialog() {
@@ -26,6 +27,8 @@ export function IssueBookDialog() {
   const [student, setStudent] = useState<ComboboxOption | null>(null);
   const [book, setBook] = useState<ComboboxOption | null>(null);
   const [issueDate, setIssueDate] = useState(todayIsoDate());
+  const [copies, setCopies] = useState<BookCopyResponse[]>([]);
+  const [copyId, setCopyId] = useState("");
   const [issuing, setIssuing] = useState(false);
 
   const searchStudents = async (query: string): Promise<ComboboxOption[]> => {
@@ -39,7 +42,7 @@ export function IssueBookDialog() {
     return result.data.items.map((b) => ({
       value: String(b.id),
       label: b.title,
-      description: `${b.isbn || "No ISBN"} - ${b.availableCopies} available`,
+      description: `${b.isbn || "No ISBN"} - ${Math.max(0, b.availableCopies - (b.legacyUntrackedAvailableCopies || 0))} registered copies available`,
     }));
   };
 
@@ -47,11 +50,21 @@ export function IssueBookDialog() {
     setStudent(null);
     setBook(null);
     setIssueDate(todayIsoDate());
+    setCopies([]);
+    setCopyId("");
+  };
+
+  const selectBook = async (option: ComboboxOption | null) => {
+    setBook(option);
+    setCopyId("");
+    if (!option) { setCopies([]); return; }
+    const result = await getBookCopiesAction(Number(option.value), "available");
+    setCopies(result.success ? result.data || [] : []);
   };
 
   const handleIssue = async () => {
-    if (!student || !book) {
-      toast.error("Please select both a student and a book.");
+    if (!student || !book || !copyId) {
+      toast.error("Please select a student, book, and physical copy.");
       return;
     }
     if (!issueDate) {
@@ -67,6 +80,7 @@ export function IssueBookDialog() {
     try {
       const result = await issueBookAction({
         bookId: Number(book.value),
+        bookCopyId: Number(copyId),
         studentId: Number(student.value),
         issueDate,
       });
@@ -123,10 +137,11 @@ export function IssueBookDialog() {
               <AsyncCombobox
                 placeholder="Search available book..."
                 selected={book}
-                onSelect={setBook}
+                onSelect={selectBook}
                 onSearch={searchBooks}
               />
             </div>
+            {book && <div><label className="mb-1 block text-sm font-medium">Physical copy</label><AsyncCombobox key={book.value} placeholder="Type to search accession number..." emptyText="No matching copies found." selected={copies.find((copy) => String(copy.id) === copyId) ? { value: copyId, label: copies.find((copy) => String(copy.id) === copyId)?.accessionNumber || "Copy", description: copies.find((copy) => String(copy.id) === copyId)?.shelfNumber ? `Shelf ${copies.find((copy) => String(copy.id) === copyId)?.shelfNumber}` : undefined } : null} onSelect={(option) => setCopyId(option?.value || "")} onSearch={async (query) => copies.filter((copy) => copy.accessionNumber?.toLowerCase().includes(query.trim().toLowerCase())).map((copy) => ({ value: String(copy.id), label: copy.accessionNumber || "Copy", description: copy.shelfNumber ? `Shelf ${copy.shelfNumber}` : undefined }))} /></div>}
             <TextInput id="issueDate" type="date" label="Issue Date" required value={issueDate} onChange={setIssueDate} />
           </div>
 
@@ -134,7 +149,7 @@ export function IssueBookDialog() {
             <Button variant="outline" onClick={() => setOpen(false)} disabled={issuing}>
               Cancel
             </Button>
-            <Button onClick={handleIssue} disabled={issuing || !student || !book}>
+            <Button onClick={handleIssue} disabled={issuing || !student || !book || !copyId}>
               {issuing ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
               {issuing ? "Issuing..." : "Issue Book"}
             </Button>

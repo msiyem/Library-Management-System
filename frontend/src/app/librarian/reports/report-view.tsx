@@ -141,7 +141,7 @@ export function ReportView() {
                   <tr key={idx} className="border-b last:border-0 hover:bg-muted/30">
                     {columns.map((col) => (
                       <td key={col} className="whitespace-nowrap px-4 py-2">
-                        {col === "isOverdue" ? (row[col] ? "Overdue" : "On time") : row[col] === null || row[col] === undefined ? "-" : String(row[col])}
+                        {col === "isOverdue" ? (row[col] ? "Overdue" : "On time") : col === "accessionNumber" && !row[col] ? "Not recorded" : row[col] === null || row[col] === undefined ? "-" : String(row[col])}
                       </td>
                     ))}
                   </tr>

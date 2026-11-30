@@ -14,12 +14,12 @@ export async function getStudentDashboard(): Promise<ActionResult<StudentDashboa
   }
 }
 
-export async function createBorrowRequestAction(bookId: number): Promise<ActionResult<BorrowRequestResponse>> {
+export async function createBorrowRequestAction(bookId: number, bookCopyId?: number): Promise<ActionResult<BorrowRequestResponse>> {
   try {
     return await private_api_call<BorrowRequestResponse>({
       path: "borrow/requests",
       method: "POST",
-      body: { book_id: bookId },
+      body: { book_id: bookId, ...(bookCopyId ? { book_copy_id: bookCopyId } : {}) },
     });
   } catch (error) {
     console.error("createBorrowRequestAction failed:", error);

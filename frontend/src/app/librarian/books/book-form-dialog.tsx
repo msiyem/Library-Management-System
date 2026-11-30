@@ -321,6 +321,7 @@ export function BookFormDialog({
 
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const [copyRows, setCopyRows] = useState([{ accessionNumber: "", shelfNumber: "", acquisitionDate: "" }]);
 
   const isEditing = !!book;
 
@@ -342,6 +343,7 @@ export function BookFormDialog({
       );
 
       setCoverFile(null);
+      setCopyRows([{ accessionNumber: "", shelfNumber: "", acquisitionDate: "" }]);
     }
   }, [
     open,
@@ -400,15 +402,7 @@ export function BookFormDialog({
       return;
     }
 
-    if (
-      form.accNo &&
-      !/^[A-Za-z0-9._/-]{1,30}$/.test(form.accNo)
-    ) {
-      toast.error(
-        "Accession number must be at most 30 letters, digits, or - / . _ characters.",
-      );
-      return;
-    }
+    if (!isEditing && (copyRows.some((row) => !/^[A-Za-z0-9._/-]{1,30}$/.test(row.accessionNumber.trim())) || new Set(copyRows.map((row) => row.accessionNumber.trim().toLowerCase())).size !== copyRows.length)) { toast.error("Enter a unique valid accession number for every physical copy."); return; }
 
     setSaving(true);
 
@@ -538,19 +532,7 @@ export function BookFormDialog({
         );
       }
 
-      if (form.accNo.trim()) {
-        formData.append(
-          "acc_no",
-          form.accNo.trim(),
-        );
-      }
-
-      if (form.totalCopies.trim()) {
-        formData.append(
-          "total_copies",
-          form.totalCopies.trim(),
-        );
-      }
+      if (!isEditing) formData.append("copies", JSON.stringify(copyRows.map((row) => ({ accessionNumber: row.accessionNumber.trim(), shelfNumber: row.shelfNumber, acquisitionDate: row.acquisitionDate }))));
 
       if (form.remark.trim()) {
         formData.append(
@@ -681,18 +663,6 @@ export function BookFormDialog({
                 }
               />
 
-              <TextInput
-                id="accNo"
-                label="Accession No."
-                placeholder="e.g. 2022831"
-                value={form.accNo}
-                onChange={(value) =>
-                  updateField(
-                    "accNo",
-                    value.replace(/[^A-Za-z0-9._/-]/g, "").slice(0, 30),
-                  )
-                }
-              />
             </div>
 
             {/* ============================================================ */}
@@ -958,20 +928,9 @@ export function BookFormDialog({
                 }
               />
 
-              <TextInput
-                id="totalCopies"
-                label="Total Copies"
-                type="number"
-                required
-                value={form.totalCopies}
-                onChange={(value) =>
-                  updateField(
-                    "totalCopies",
-                    value,
-                  )
-                }
-              />
             </div>
+
+            {!isEditing && <section className="space-y-3 rounded-lg border p-4"><div className="flex items-center justify-between"><h3 className="text-sm font-semibold">Physical copies and accession numbers</h3><Button type="button" variant="outline" size="sm" onClick={() => setCopyRows((rows) => [...rows, { accessionNumber: "", shelfNumber: "", acquisitionDate: "" }])}>Add copy</Button></div>{copyRows.map((row, index) => <div className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]" key={index}><TextInput id={`accession-${index}`} label={`Accession No. ${index + 1}`} required value={row.accessionNumber} onChange={(value) => setCopyRows((rows) => rows.map((item, i) => i === index ? { ...item, accessionNumber: value.replace(/[^A-Za-z0-9._/-]/g, "").slice(0, 30) } : item))} /><TextInput id={`shelf-${index}`} label="Shelf" value={row.shelfNumber} onChange={(value) => setCopyRows((rows) => rows.map((item, i) => i === index ? { ...item, shelfNumber: value } : item))} /><TextInput id={`acquisition-${index}`} type="date" label="Acquisition date" value={row.acquisitionDate} onChange={(value) => setCopyRows((rows) => rows.map((item, i) => i === index ? { ...item, acquisitionDate: value } : item))} /><Button type="button" variant="ghost" disabled={copyRows.length === 1} onClick={() => setCopyRows((rows) => rows.filter((_, i) => i !== index))} aria-label="Remove copy">Remove</Button></div>)}</section>}
 
             {/* ============================================================ */}
             {/* REMARK                                                        */}

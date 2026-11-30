@@ -39,6 +39,7 @@ export default async function StudentBooksPage({
         <>
           <BookGrid
             books={booksResult.data.items}
+            hrefFor={(book) => `/student/books/${book.id}`}
             footerFor={(book) => (
               <StudentBorrowButton bookId={book.id} title={book.title} availableCopies={book.availableCopies} />
             )}

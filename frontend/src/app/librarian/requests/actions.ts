@@ -13,6 +13,6 @@ export async function getBorrowRequests(params: { page?: number; limit?: number;
   return { success: true, data: { items: result.data.requests, meta: result.data.meta } };
 }
 
-export async function processBorrowRequest(id: number, action: "accept" | "reject", reason?: string): Promise<ActionResult<BorrowRequestResponse>> {
-  return await private_api_call<BorrowRequestResponse>({ path: `borrow/requests/${id}/${action}`, method: "POST", ...(reason ? { body: { reason } } : {}) });
+export async function processBorrowRequest(id: number, action: "accept" | "reject", reason?: string, bookCopyId?: number): Promise<ActionResult<BorrowRequestResponse>> {
+  return await private_api_call<BorrowRequestResponse>({ path: `borrow/requests/${id}/${action}`, method: "POST", ...(action === "reject" ? { body: { reason } } : { body: { book_copy_id: bookCopyId } }) });
 }

@@ -6,6 +6,8 @@ export interface BorrowRequestResponse {
   requestedAt: string;
   approvedAt?: string | null;
   borrowTransactionId?: number | null;
+  bookCopyId?: number | null;
+  accessionNumber?: string | null;
   bookId: number;
   bookTitle: string;
   bookIsbn: string;

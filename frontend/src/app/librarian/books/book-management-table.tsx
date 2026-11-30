@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { BookOpen, Pencil, Plus, Trash2 } from "lucide-react";
+import { BookOpen, Pencil, Plus, Trash2, Copy } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -24,6 +25,7 @@ import type { CategoryResponse } from "@/types/category";
 import type { PublisherResponse } from "@/types/publisher";
 import type { AuthorResponse } from "@/types/author";
 import { BookCsvUploadDialog } from "./book-csv-upload-dialog";
+import { BookCopiesDialog } from "./book-copies-dialog";
 
 interface BookManagementTableProps {
   books: BookResponse[];
@@ -39,6 +41,7 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
   const [editing, setEditing] = useState<BookResponse | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BookResponse | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [copyBook, setCopyBook] = useState<BookResponse | null>(null);
 
   const openCreate = () => {
     setEditing(null);
@@ -134,12 +137,16 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
                     <TableCell className="text-muted-foreground">{book.categoryName ?? "-"}</TableCell>
                     <TableCell className="text-muted-foreground">
                       {book.availableCopies}/{book.totalCopies}
+                      <p className="text-xs">{book.borrowedCopies ?? 0} borrowed</p>
+                      {!!book.legacyUntrackedCopies && <p className="max-w-40 text-xs text-amber-700">{book.legacyUntrackedAvailableCopies ?? 0} legacy copy/copies need accession registration.</p>}
                     </TableCell>
                     <TableCell>
                       {book.isActive ? <AvailabilityBadge availableCopies={book.availableCopies} /> : <span className="text-xs font-medium text-muted-foreground">Archived</span>}
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
+                        <Button asChild variant="ghost" size="sm"><Link href={`/librarian/books/${book.id}`}>View</Link></Button>
+                        <Button variant="ghost" size="icon" className="size-8" title="Manage physical copies" onClick={() => setCopyBook(book)}><Copy className="size-3.5" /></Button>
                         <Button variant="ghost" size="icon" className="size-8" onClick={() => openEdit(book)}>
                         <Pencil className="size-3.5" />
                         </Button>
@@ -176,6 +183,8 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
         open={csvOpen}
         onOpenChange={setCsvOpen}
       />
+
+      <BookCopiesDialog book={copyBook} open={!!copyBook} onOpenChange={(open) => !open && setCopyBook(null)} />
 
       <ConfirmDialog
         open={!!deleteTarget}

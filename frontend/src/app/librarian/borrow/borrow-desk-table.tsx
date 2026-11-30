@@ -17,10 +17,12 @@ import {
 import { formatDate } from "@/lib/utils";
 import { returnBookAction } from "./actions";
 import type { BorrowResponse } from "@/types/borrow";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 
 export function BorrowDeskTable({ borrows }: { borrows: BorrowResponse[] }) {
   const router = useRouter();
   const [returningId, setReturningId] = useState<number | null>(null);
+  const [returnTarget, setReturnTarget] = useState<BorrowResponse | null>(null);
 
   const handleReturn = async (transaction: BorrowResponse) => {
     setReturningId(transaction.id);
@@ -49,12 +51,15 @@ export function BorrowDeskTable({ borrows }: { borrows: BorrowResponse[] }) {
   }
 
   return (
+    <>
     <div className="overflow-hidden rounded-xl border border-border bg-card">
       <Table>
         <TableHeader>
           <TableRow>
             <TableHead>Book</TableHead>
             <TableHead>Student</TableHead>
+            <TableHead>Accession No.</TableHead>
+            <TableHead>Due Date</TableHead>
             <TableHead>Issue Date</TableHead>
             <TableHead className="text-right">Action</TableHead>
           </TableRow>
@@ -69,9 +74,11 @@ export function BorrowDeskTable({ borrows }: { borrows: BorrowResponse[] }) {
                   <p className="text-xs text-muted-foreground">{b.studentEmail}</p>
                 </div>
               </TableCell>
+              <TableCell>{b.accessionNumber || "Legacy transaction — copy not recorded"}</TableCell>
+              <TableCell className="text-muted-foreground">{formatDate(b.dueDate)}</TableCell>
               <TableCell className="text-muted-foreground">{formatDate(b.issueDate)}</TableCell>
               <TableCell className="text-right">
-                <Button size="sm" className="gap-1" onClick={() => handleReturn(b)} disabled={returningId === b.id}>
+                <Button size="sm" className="gap-1" onClick={() => setReturnTarget(b)} disabled={returningId === b.id}>
                   {returningId === b.id ? <Loader2 className="size-3.5 animate-spin" /> : <Undo2 className="size-3.5" />}
                   Return
                 </Button>
@@ -81,5 +88,7 @@ export function BorrowDeskTable({ borrows }: { borrows: BorrowResponse[] }) {
         </TableBody>
       </Table>
     </div>
+      <ConfirmDialog open={!!returnTarget} onOpenChange={(open) => !open && setReturnTarget(null)} onConfirm={async () => { if (returnTarget) await handleReturn(returnTarget); setReturnTarget(null); }} loading={returningId !== null} title="Confirm book return" description={`Return ${returnTarget?.bookTitle} (${returnTarget?.accessionNumber || "legacy copy not recorded"}) from ${returnTarget?.studentName}? Due date: ${returnTarget?.dueDate ? formatDate(returnTarget.dueDate) : "not recorded"}.`} confirmLabel="Confirm return" />
+    </>
   );
 }

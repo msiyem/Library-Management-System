@@ -10,6 +10,7 @@ const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must use YYYY-MM-
 const issueBookSchema = z.object({
   body: z.object({
     book_id: z.coerce.number().int().positive("A valid book is required."),
+    book_copy_id: z.coerce.number().int().positive("Select a physical copy."),
     student_id: z.coerce.number().int().positive("A valid student is required."),
     issue_date: dateOnly,
   }),
@@ -37,6 +38,12 @@ const rejectBorrowRequestSchema = z.object({
   params: idParam,
 });
 
+const acceptBorrowRequestSchema = z.object({
+  body: z.object({ book_copy_id: z.coerce.number().int().positive("Select a physical copy.").optional() }),
+  query: z.object({}).optional(),
+  params: idParam,
+});
+
 const listBorrowSchema = z.object({
   body: z.object({}).optional(),
   query: z.object({
@@ -52,6 +59,15 @@ const listBorrowSchema = z.object({
 });
 
 const borrowRequestSchema = selfIssueBookSchema;
+
+const createBorrowRequestSchema = z.object({
+  body: z.object({
+    book_id: z.coerce.number().int().positive("A valid book is required."),
+    book_copy_id: z.coerce.number().int().positive().optional(),
+  }),
+  query: z.object({}).optional(),
+  params: z.object({}).optional(),
+});
 
 const listBorrowRequestSchema = z.object({
   body: z.object({}).optional(),
@@ -69,7 +85,9 @@ module.exports = {
   selfIssueBookSchema,
   returnBookSchema,
   rejectBorrowRequestSchema,
+  acceptBorrowRequestSchema,
   listBorrowSchema,
   borrowRequestSchema,
+  createBorrowRequestSchema,
   listBorrowRequestSchema,
 };

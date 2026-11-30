@@ -112,7 +112,7 @@ export function BookCsvUploadDialog({
           </DialogTitle>
 
           <DialogDescription>
-            Upload a CSV or Excel file to add multiple books. Include ISBN and Title columns.
+            Upload one spreadsheet row per physical copy. Include Title and Accession Number columns; matching bibliographic rows are grouped under the same book.
           </DialogDescription>
         </DialogHeader>
 
