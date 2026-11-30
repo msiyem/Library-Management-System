@@ -7,32 +7,7 @@ const { hashPassword, comparePassword } = require("../utils/hash");
 const USER_SELECT = `id, name, email, role, phone, registration_no AS registrationNo, session, department, created_at AS createdAt, updated_at AS updatedAt`;
 
 async function register(req, res, next) {
-  try {
-    const { name, email, password, phone } = req.body;
-
-    const [existing] = await pool.query(`SELECT id FROM users WHERE email = ?`, [email]);
-    if (existing.length > 0) {
-      throw ApiError.conflict("An account with this email already exists.");
-    }
-
-    const hashed = await hashPassword(password);
-
-    // Self-registration always creates a student account - role is never taken from the
-    // request body, so nobody can register themselves as a librarian this way.
-    const [result] = await pool.query(
-      `INSERT INTO users (name, email, password, role, phone) VALUES (?, ?, ?, 'student', ?)`,
-      [name, email, hashed, phone || null],
-    );
-
-    const [rows] = await pool.query(`SELECT ${USER_SELECT} FROM users WHERE id = ?`, [result.insertId]);
-    const user = rows[0];
-
-    const token = signToken({ id: user.id, role: user.role, email: user.email, name: user.name });
-
-    sendResponse(res, 201, { user, token }, "Account created successfully");
-  } catch (error) {
-    next(error);
-  }
+  next(ApiError.forbidden("Public registration is disabled. Ask a librarian to create your student account."));
 }
 
 async function login(req, res, next) {

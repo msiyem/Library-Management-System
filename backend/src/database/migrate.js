@@ -59,6 +59,18 @@ async function migrate() {
     );
     if (!indexes[0].count) await connection.query("ALTER TABLE books ADD UNIQUE INDEX uq_books_acc_no (acc_no)");
 
+    // Editions are ordinal numbers. Convert legacy values such as "5th" to 5;
+    // discard nonnumeric labels rather than silently storing an invalid edition.
+    const [editionColumns] = await connection.query(
+      "SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'books' AND COLUMN_NAME = 'edition'",
+      [env.db.database],
+    );
+    if (editionColumns[0] && editionColumns[0].DATA_TYPE !== "int") {
+      await connection.query("UPDATE books SET edition = CAST(TRIM(edition) AS UNSIGNED) WHERE edition IS NOT NULL AND TRIM(edition) REGEXP '^[0-9]+'");
+      await connection.query("UPDATE books SET edition = NULL WHERE edition IS NOT NULL AND TRIM(edition) NOT REGEXP '^[0-9]+'");
+      await connection.query("ALTER TABLE books MODIFY COLUMN edition INT UNSIGNED NULL");
+    }
+
     // ISBN alone is not a book identity: different editions may share it.
     const [uniqueIsbnIndexes] = await connection.query(
       `SELECT INDEX_NAME

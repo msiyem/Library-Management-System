@@ -9,6 +9,10 @@ const numericStringOptional = z
 const optionalText = z.string().optional();
 const optionalYear = z.union([z.string(), z.number()]).optional().transform((v) => v === undefined || v === "" ? undefined : Number(v));
 const optionalPrice = z.union([z.string(), z.number()]).optional().transform((v) => v === undefined || v === "" ? undefined : Number(v));
+const optionalEdition = z.preprocess(
+  (value) => value === undefined || value === "" || value === null ? undefined : Number(value),
+  z.number().int().positive().optional(),
+);
 
 const bookFields = {
   volume: optionalText,
@@ -32,7 +36,7 @@ const createBookSchema = z.object({
     author_name: z.string().max(150).optional(),
     publisher_id: numericStringOptional,
     category_id: numericStringOptional,
-    edition: z.string().optional(),
+    edition: optionalEdition,
     language: z.string().optional(),
     shelf_number: z.string().optional(),
     total_copies: z.coerce.number().int().min(1, "Total copies must be at least 1.").default(1),
@@ -50,7 +54,7 @@ const updateBookSchema = z.object({
     author_id: numericStringOptional,
     publisher_id: numericStringOptional,
     category_id: numericStringOptional,
-    edition: z.string().optional(),
+    edition: optionalEdition,
     language: z.string().optional(),
     shelf_number: z.string().optional(),
     total_copies: z.coerce.number().int().min(1).optional(),

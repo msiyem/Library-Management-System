@@ -111,6 +111,34 @@ async function importStudents(req, res, next) {
   }
 }
 
+async function createStudent(req, res, next) {
+  try {
+    const { firstName, lastName, email, password, registrationNo, session, department } = req.body;
+    const [existing] = await pool.query(
+      "SELECT email, registration_no FROM users WHERE email = ? OR LOWER(registration_no) = LOWER(?) LIMIT 1",
+      [email, registrationNo],
+    );
+    if (existing.length) {
+      if (existing[0].email.toLowerCase() === email.toLowerCase()) {
+        throw ApiError.conflict("An account with this email already exists.");
+      }
+      throw ApiError.conflict("A student with this registration number already exists.");
+    }
+
+    const passwordHash = await hashPassword(password);
+    const [result] = await pool.query(
+      `INSERT INTO users (name, email, password, role, registration_no, session, department)
+       VALUES (?, ?, ?, 'student', ?, ?, ?)`,
+      [`${firstName} ${lastName}`, email, passwordHash, registrationNo, session, department],
+    );
+    const [rows] = await pool.query(`SELECT ${STUDENT_SELECT} FROM users WHERE id = ?`, [result.insertId]);
+    sendResponse(res, 201, rows[0], "Student account created successfully.");
+  } catch (error) {
+    if (error.code === "ER_DUP_ENTRY") return next(ApiError.conflict("Email or registration number is already in use."));
+    next(error);
+  }
+}
+
 /** Librarian-only directory of students - used to pick a student when issuing a book and to
  *  browse whose borrowing history to look up. This simplified system has no self-registration
  *  or student-management CRUD (out of spec), so this is read-only. */
@@ -170,4 +198,4 @@ async function updateStudentStatus(req, res, next) {
   }
 }
 
-module.exports = { listStudents, getStudent, importStudents, updateStudentStatus };
+module.exports = { listStudents, getStudent, importStudents, createStudent, updateStudentStatus };

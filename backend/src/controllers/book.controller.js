@@ -403,7 +403,11 @@ async function importBooks(req, res, next) {
         if (price !== null && (!Number.isFinite(price) || price < 0)) throw new Error("Price must be a non-negative number.");
         if (row.acc_no && !/^[A-Za-z0-9._/-]{1,30}$/.test(row.acc_no)) throw new Error("Accession No. must be at most 30 letters, digits, or - / . _ characters.");
         const isbn = row.isbn || null;
-        const edition = row.edition || null;
+        const editionText = String(row.edition || "").trim();
+        const editionMatch = editionText.match(/^(\d+)(?:st|nd|rd|th)?(?:\s+edition)?$/i);
+        if (editionText && !editionMatch) throw new Error("Edition must be a positive whole number, such as 5.");
+        const edition = editionMatch ? Number(editionMatch[1]) : null;
+        if (edition !== null && (!Number.isSafeInteger(edition) || edition < 1)) throw new Error("Edition must be a positive whole number.");
         identityLockName = bookIdentityLockName(row.title, authorName, edition, isbn);
         const [lockRows] = await connection.query("SELECT GET_LOCK(?, 10) AS acquired", [identityLockName]);
         if (lockRows[0]?.acquired !== 1) throw new Error("Could not safely lock this book identity. Please retry the row.");
