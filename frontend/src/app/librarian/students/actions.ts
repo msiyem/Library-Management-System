@@ -1,6 +1,7 @@
 "use server";
 
 import { private_api_call } from "@/actions/private_api_call";
+import { private_multipart_api_call } from "@/actions/private_multipart_api_call";
 import { ActionResult, PagedResult } from "@/types/api";
 import { StudentSummary } from "@/types/user";
 import { BorrowResponse } from "@/types/borrow";
@@ -44,4 +45,20 @@ export async function getStudentBorrowHistory(
     console.error("getStudentBorrowHistory failed:", error);
     return { success: false, data: null, message: "Failed to load student history" };
   }
+}
+
+export interface StudentImportSummary {
+  totalRecords: number;
+  successful: number;
+  failed: number;
+  duplicate: number;
+  validationErrors: Array<{ row: number; errors: string[] }>;
+}
+
+export async function importStudentsFromExcel(formData: FormData): Promise<ActionResult<StudentImportSummary>> {
+  return private_multipart_api_call<StudentImportSummary>({
+    path: "users/students/import",
+    method: "POST",
+    formData,
+  });
 }

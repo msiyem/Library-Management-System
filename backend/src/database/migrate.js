@@ -25,6 +25,7 @@ async function migrate() {
 
     await connection.query(schemaSql);
 
+<<<<<<< Updated upstream
     // CREATE TABLE IF NOT EXISTS does not update databases created from older schemas.
     // Add the current Add Book sheet fields safely to existing installations.
     const bookColumns = [
@@ -58,6 +59,13 @@ async function migrate() {
       [env.db.database],
     );
     if (!indexes[0].count) await connection.query("ALTER TABLE books ADD UNIQUE INDEX uq_books_acc_no (acc_no)");
+=======
+    const [userColumns] = await connection.query("SHOW COLUMNS FROM users");
+    const existingColumns = new Set(userColumns.map((column) => column.Field));
+    if (!existingColumns.has("registration_no")) await connection.query("ALTER TABLE users ADD COLUMN registration_no VARCHAR(100) NULL UNIQUE");
+    if (!existingColumns.has("session")) await connection.query("ALTER TABLE users ADD COLUMN session VARCHAR(100) NULL");
+    if (!existingColumns.has("department")) await connection.query("ALTER TABLE users ADD COLUMN department VARCHAR(100) NULL");
+>>>>>>> Stashed changes
 
     logger.info("Migration completed successfully. All tables are ready.");
   } catch (error) {

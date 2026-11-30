@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/table";
 import { initials } from "@/lib/utils";
 import { getStudents } from "./actions";
-import { StudentCsvUploadButton } from "./student-csv-upload-button";
+import { StudentExcelUploadButton } from "./student-excel-upload-button";
 
 export const metadata: Metadata = { title: "Students" };
 
@@ -27,15 +27,6 @@ export default async function LibrarianStudentsPage({
   const { search, page } = await searchParams;
   const result = await getStudents({ search, page: page ? Number(page) : 1, limit: 15 });
 
-  const departments = ["SWE", "CSE", "EEE"];
-
-  const regPrefixes = {
-    SWE: "20228310",
-    CSE: "20223310",
-    EEE: "20223380",
-  };
-
-
   return (
     <div className="space-y-6">
       <PageHeader title="Students" description="Browse students and view their borrowing history." />
@@ -43,7 +34,7 @@ export default async function LibrarianStudentsPage({
       <EntitySearchBar placeholder="Search by name or email..." />
 
       <div className="flex justify-end">
-        <StudentCsvUploadButton />
+        <StudentExcelUploadButton />
       </div>
 
       {!result.success || !result.data ? (
@@ -65,13 +56,7 @@ export default async function LibrarianStudentsPage({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {result.data.items.map((student, index) => {
-                  const department = departments[index % departments.length];
-
-                  const regNo = `${regPrefixes[department]}${String(
-                    student.id
-                  ).padStart(2, "0")}`;
-
+                {result.data.items.map((student) => {
                   return (
                     <TableRow key={student.id}>
                       <TableCell>
@@ -99,11 +84,11 @@ export default async function LibrarianStudentsPage({
                       </TableCell>
 
                       <TableCell className="text-muted-foreground">
-                        {regNo}
+                        {student.registrationNo || "—"}
                       </TableCell>
 
                       <TableCell className="text-muted-foreground">
-                        {department}
+                        {student.department || "—"}
                       </TableCell>
                     </TableRow>
                   );

@@ -2,8 +2,114 @@ const pool = require("../config/db");
 const ApiError = require("../utils/ApiError");
 const { sendResponse } = require("../utils/ApiResponse");
 const { getPagination, buildMeta } = require("../utils/pagination");
+const XLSX = require("xlsx");
+const { hashPassword } = require("../utils/hash");
+const logger = require("../config/logger");
 
-const STUDENT_SELECT = `id, name, email, phone, created_at AS createdAt`;
+const STUDENT_SELECT = `id, name, email, phone, registration_no AS registrationNo, session, department, created_at AS createdAt`;
+
+const STUDENT_HEADERS = ["First Name", "Last Name", "Email Address", "Password", "Registration No.", "Session", "Dept."];
+
+async function importStudents(req, res, next) {
+  try {
+    if (!req.file) throw ApiError.badRequest("Please upload an .xlsx workbook.");
+    if (!req.file.originalname.toLowerCase().endsWith(".xlsx")) throw ApiError.badRequest("Only .xlsx files are allowed.");
+
+    let workbook;
+    try {
+      workbook = XLSX.read(req.file.buffer, { type: "buffer", cellDates: false });
+    } catch {
+      throw ApiError.badRequest("The uploaded file could not be read as an Excel workbook.");
+    }
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    if (!sheet) throw ApiError.badRequest("The workbook does not contain a worksheet.");
+
+    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: "", blankrows: true });
+    const headers = (rows[0] || []).map((value) => String(value).trim());
+    if (STUDENT_HEADERS.some((header, index) => headers[index] !== header) || headers.length !== STUDENT_HEADERS.length) {
+      throw ApiError.badRequest(`The first row must contain these columns in order: ${STUDENT_HEADERS.join(", ")}`);
+    }
+
+    const records = rows.slice(1).map((cells, index) => ({
+      excelRow: index + 2,
+      firstName: String(cells[0] ?? "").trim(),
+      lastName: String(cells[1] ?? "").trim(),
+      email: String(cells[2] ?? "").trim().toLowerCase(),
+      password: String(cells[3] ?? ""),
+      registrationNo: String(cells[4] ?? "").trim(),
+      session: String(cells[5] ?? "").trim(),
+      department: String(cells[6] ?? "").trim(),
+    })).filter((record) => [record.firstName, record.lastName, record.email, record.password, record.registrationNo, record.session, record.department].some((value) => value !== ""));
+
+    const summary = { totalRecords: records.length, successful: 0, failed: 0, duplicate: 0, validationErrors: [] };
+    const seenEmails = new Set();
+    const seenRegistrationNumbers = new Set();
+
+    for (const record of records) {
+      const errors = [];
+      const requiredFields = [
+        ["firstName", "First Name"], ["lastName", "Last Name"], ["email", "Email Address"],
+        ["password", "Password"], ["registrationNo", "Registration No."], ["session", "Session"], ["department", "Dept."],
+      ];
+      for (const [key, label] of requiredFields) {
+        if (!record[key]) errors.push(`${label} is required.`);
+      }
+      if (record.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(record.email)) errors.push("Email Address must be valid.");
+      if (record.password && record.password.length < 6) errors.push("Password must be at least 6 characters.");
+
+      if (errors.length) {
+        summary.failed += 1;
+        summary.validationErrors.push({ row: record.excelRow, errors });
+        continue;
+      }
+      const emailDuplicate = seenEmails.has(record.email);
+      const registrationDuplicate = seenRegistrationNumbers.has(record.registrationNo.toLowerCase());
+      if (emailDuplicate || registrationDuplicate) {
+        summary.duplicate += 1;
+        summary.validationErrors.push({ row: record.excelRow, errors: [emailDuplicate ? "Email Address is duplicated in this file." : "Registration No. is duplicated in this file."] });
+        continue;
+      }
+      seenEmails.add(record.email);
+      seenRegistrationNumbers.add(record.registrationNo.toLowerCase());
+
+      try {
+        const [existing] = await pool.query(
+          "SELECT email, registration_no FROM users WHERE email = ? OR registration_no = ? LIMIT 1",
+          [record.email, record.registrationNo],
+        );
+        if (existing.length) {
+          summary.duplicate += 1;
+          const duplicateField = existing[0].email === record.email ? "Email Address already exists." : "Registration No. already exists.";
+          summary.validationErrors.push({ row: record.excelRow, errors: [duplicateField] });
+          continue;
+        }
+        const passwordHash = await hashPassword(record.password);
+        await pool.query(
+          `INSERT INTO users (name, email, password, role, registration_no, session, department)
+           VALUES (?, ?, ?, 'student', ?, ?, ?)`,
+          [`${record.firstName} ${record.lastName}`, record.email, passwordHash, record.registrationNo, record.session, record.department],
+        );
+        summary.successful += 1;
+      } catch (error) {
+        if (error.code === "ER_DUP_ENTRY") {
+          summary.duplicate += 1;
+          summary.validationErrors.push({ row: record.excelRow, errors: ["Email Address or Registration No. already exists."] });
+        } else {
+          logger.error(`Student import failed at Excel row ${record.excelRow}:`, error.code || "UNKNOWN", error.message);
+          summary.failed += 1;
+          const message = ["ER_BAD_FIELD_ERROR", "ER_NO_SUCH_TABLE"].includes(error.code)
+            ? "The database schema is out of date. Run the backend migration and retry."
+            : "Student could not be registered due to a database error. Check the backend log for details.";
+          summary.validationErrors.push({ row: record.excelRow, errors: [message] });
+        }
+      }
+    }
+
+    sendResponse(res, 200, summary, "Student import processed");
+  } catch (error) {
+    next(error);
+  }
+}
 
 /** Librarian-only directory of students - used to pick a student when issuing a book and to
  *  browse whose borrowing history to look up. This simplified system has no self-registration
@@ -48,4 +154,4 @@ async function getStudent(req, res, next) {
   }
 }
 
-module.exports = { listStudents, getStudent };
+module.exports = { listStudents, getStudent, importStudents };

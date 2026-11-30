@@ -4,7 +4,7 @@ const { sendResponse } = require("../utils/ApiResponse");
 const { signToken } = require("../utils/jwt");
 const { hashPassword, comparePassword } = require("../utils/hash");
 
-const USER_SELECT = `id, name, email, role, phone, created_at AS createdAt, updated_at AS updatedAt`;
+const USER_SELECT = `id, name, email, role, phone, registration_no AS registrationNo, session, department, created_at AS createdAt, updated_at AS updatedAt`;
 
 async function register(req, res, next) {
   try {
