@@ -33,7 +33,7 @@ export default async function LibrarianStudentsPage({
     <div className="space-y-6">
       <PageHeader title="Students" description="Browse students and view their borrowing history." />
 
-      <EntitySearchBar placeholder="Search by name or email..." />
+      <EntitySearchBar placeholder="Search by name, email, or registration no..." />
 
       <div className="flex flex-wrap justify-end gap-2">
         <AddStudentButton />

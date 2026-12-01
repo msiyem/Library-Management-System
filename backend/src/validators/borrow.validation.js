@@ -47,7 +47,7 @@ const acceptBorrowRequestSchema = z.object({
 const listBorrowSchema = z.object({
   body: z.object({}).optional(),
   query: z.object({
-    status: z.enum(["borrowed", "returned"]).optional(),
+    status: z.enum(["borrowed", "returned", "overdue"]).optional(),
     student_id: z.string().optional(),
     from: z.string().optional(),
     to: z.string().optional(),

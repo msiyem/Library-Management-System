@@ -97,9 +97,9 @@ async function issueBook(req, res, next) {
     const [periodRows] = await connection.query("SELECT borrowing_period_days FROM library_settings WHERE id = 1");
     const period = periodRows[0]?.borrowing_period_days || 15;
     const [result] = await connection.query(
-      `INSERT INTO borrow_transactions (book_id, book_copy_id, student_id, librarian_id, issue_date, due_date, status)
-       VALUES (?, ?, ?, ?, ?, ?, 'borrowed')`,
-      [book_id, book_copy_id, student_id, req.user.id, issue_date, addDaysToDate(issue_date, period)],
+      `INSERT INTO borrow_transactions (book_id, book_copy_id, student_id, librarian_id, requested_date, issue_date, due_date, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'borrowed')`,
+      [book_id, book_copy_id, student_id, req.user.id, issue_date, issue_date, addDaysToDate(issue_date, period)],
     );
 
     const [copyUpdate] = await connection.query(`UPDATE book_copies SET status = 'borrowed' WHERE id = ? AND status = 'available'`, [book_copy_id]);
@@ -160,8 +160,8 @@ async function borrowBook(req, res, next) {
     const [periodRows] = await connection.query("SELECT borrowing_period_days FROM library_settings WHERE id = 1");
     const period = periodRows[0]?.borrowing_period_days || 15;
     const [result] = await connection.query(
-      `INSERT INTO borrow_transactions (book_id, book_copy_id, student_id, issue_date, due_date, status) VALUES (?, ?, ?, ?, ?, 'borrowed')`,
-      [book_id, book_copy_id, req.user.id, issueDate, addDaysToDate(issueDate, period)],
+      `INSERT INTO borrow_transactions (book_id, book_copy_id, student_id, requested_date, issue_date, due_date, status) VALUES (?, ?, ?, ?, ?, ?, 'borrowed')`,
+      [book_id, book_copy_id, req.user.id, issueDate, issueDate, addDaysToDate(issueDate, period)],
     );
     const [copyUpdate] = await connection.query(`UPDATE book_copies SET status = 'borrowed' WHERE id = ? AND status = 'available'`, [book_copy_id]);
     if (!copyUpdate.affectedRows) throw ApiError.conflict("The selected physical copy is no longer available.");
@@ -264,8 +264,8 @@ async function getBorrowRequests(req, res, next, studentId) {
       conditions.push("br.status = 'pending'");
     }
     if (search && !studentId) {
-      conditions.push("(b.title LIKE ? OR s.name LIKE ?)");
-      values.push(`%${search}%`, `%${search}%`);
+      conditions.push("(s.registration_no LIKE ? OR COALESCE(bc.accession_number, requested_copy.accession_number) LIKE ? OR b.acc_no LIKE ?)");
+      values.push(`%${search}%`, `%${search}%`, `%${search}%`);
     }
     const whereClause = `WHERE ${conditions.join(" AND ")}`;
     const [countRows] = await pool.query(`SELECT COUNT(*) AS total ${REQUEST_JOINS} ${whereClause}`, values);
@@ -329,9 +329,9 @@ async function processBorrowRequest(req, res, next, outcome) {
     const [periodRows] = await connection.query("SELECT borrowing_period_days FROM library_settings WHERE id = 1");
     const period = periodRows[0]?.borrowing_period_days || 15;
     const [borrowResult] = await connection.query(
-      `INSERT INTO borrow_transactions (book_id, book_copy_id, student_id, librarian_id, issue_date, due_date, status)
-       VALUES (?, ?, ?, ?, ?, ?, 'borrowed')`,
-      [request.book_id, copyId, request.student_id, req.user.id, issueDate, addDaysToDate(issueDate, period)],
+      `INSERT INTO borrow_transactions (book_id, book_copy_id, student_id, librarian_id, requested_date, issue_date, due_date, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'borrowed')`,
+      [request.book_id, copyId, request.student_id, req.user.id, issueDate, issueDate, addDaysToDate(issueDate, period)],
     );
     const [copyUpdate] = await connection.query(`UPDATE book_copies SET status = 'borrowed' WHERE id = ? AND status = 'available'`, [copyId]);
     if (!copyUpdate.affectedRows) throw ApiError.conflict("The selected physical copy is no longer available.");
@@ -419,8 +419,13 @@ async function listBorrows(req, res, next) {
     const values = [];
 
     if (status) {
-      conditions.push("bt.status = ?");
-      values.push(status);
+      if (status === "overdue") {
+        conditions.push("bt.status = 'borrowed' AND bt.due_date < ?");
+        values.push(currentAppDate());
+      } else {
+        conditions.push("bt.status = ?");
+        values.push(status);
+      }
     }
     if (student_id) {
       conditions.push("bt.student_id = ?");
@@ -435,8 +440,8 @@ async function listBorrows(req, res, next) {
       values.push(to);
     }
     if (search) {
-      conditions.push("(b.title LIKE ? OR s.name LIKE ?)");
-      values.push(`%${search}%`, `%${search}%`);
+      conditions.push("(s.registration_no LIKE ? OR bc.accession_number LIKE ? OR b.acc_no LIKE ?)");
+      values.push(`%${search}%`, `%${search}%`, `%${search}%`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";

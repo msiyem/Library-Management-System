@@ -29,7 +29,7 @@ export default async function LibrarianBorrowPage({
         <ErrorState description={result.message} />
       ) : (
         <>
-          <EntitySearchBar placeholder="Search by book or student name..." />
+          <EntitySearchBar placeholder="Search by student reg no. or accession no..." />
           <BorrowDeskTable borrows={result.data.items} />
           <UrlPagination meta={result.data.meta} />
         </>

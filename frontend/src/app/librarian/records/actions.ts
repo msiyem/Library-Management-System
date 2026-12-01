@@ -8,6 +8,7 @@ export async function getAllBorrowRecords(params: {
   status?: string;
   from?: string;
   to?: string;
+  search?: string;
   page?: number;
   limit?: number;
 }): Promise<ActionResult<PagedResult<BorrowResponse>>> {
@@ -16,6 +17,7 @@ export async function getAllBorrowRecords(params: {
     if (params.status) query.set("status", params.status);
     if (params.from) query.set("from", params.from);
     if (params.to) query.set("to", params.to);
+    if (params.search?.trim()) query.set("search", params.search.trim());
     query.set("page", String(params.page ?? 1));
     query.set("limit", String(params.limit ?? 15));
 

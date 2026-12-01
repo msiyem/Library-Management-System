@@ -99,6 +99,7 @@ CREATE TABLE IF NOT EXISTS borrow_transactions (
   book_copy_id INT NULL,
   student_id INT NOT NULL,
   librarian_id INT,
+  requested_date DATE NOT NULL,
   issue_date DATE NOT NULL,
   due_date DATE NOT NULL,
   return_date DATE,

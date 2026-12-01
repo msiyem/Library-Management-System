@@ -152,8 +152,8 @@ async function listStudents(req, res, next) {
     if (req.query.include_inactive !== "1") conditions.push("is_active = 1");
 
     if (search) {
-      conditions.push("(name LIKE ? OR email LIKE ?)");
-      values.push(`%${search}%`, `%${search}%`);
+      conditions.push("(name LIKE ? OR email LIKE ? OR registration_no LIKE ?)");
+      values.push(`%${search}%`, `%${search}%`, `%${search}%`);
     }
 
     const whereClause = `WHERE ${conditions.join(" AND ")}`;

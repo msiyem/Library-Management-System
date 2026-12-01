@@ -132,6 +132,7 @@ async function migrate() {
     // 15-day period already presented by the legacy UI, anchored to issue_date.
     const additiveColumns = [
       ["books", "is_active", "TINYINT(1) NOT NULL DEFAULT 1"],
+      ["borrow_transactions", "requested_date", "DATE NULL"],
       ["borrow_transactions", "due_date", "DATE NULL"],
       ["borrow_transactions", "book_copy_id", "INT NULL"],
       ["borrow_requests", "book_copy_id", "INT NULL"],
@@ -144,6 +145,9 @@ async function migrate() {
       );
       if (!rows[0].count) await connection.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
     }
+
+    await connection.query("UPDATE borrow_transactions SET requested_date = issue_date WHERE requested_date IS NULL");
+    await connection.query("ALTER TABLE borrow_transactions MODIFY COLUMN requested_date DATE NOT NULL");
 
     await connection.query("UPDATE borrow_transactions SET due_date = DATE_ADD(issue_date, INTERVAL 15 DAY) WHERE due_date IS NULL");
     await connection.query(`UPDATE books b
