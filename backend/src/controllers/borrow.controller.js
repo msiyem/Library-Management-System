@@ -14,7 +14,7 @@ const BORROW_SELECT = `
   bt.status,
   bt.book_copy_id AS bookCopyId, bc.accession_number AS accessionNumber,
   bt.created_at AS createdAt,
-  b.id AS bookId, b.title AS bookTitle, b.isbn AS bookIsbn, b.acc_no AS bookAccNo, b.cover_image AS bookCover,
+  b.id AS bookId, b.title AS bookTitle, b.isbn AS bookIsbn, b.cover_image AS bookCover,
   s.id AS studentId, s.name AS studentName, s.email AS studentEmail,
   l.id AS librarianId, l.name AS librarianName
 `;
@@ -264,8 +264,8 @@ async function getBorrowRequests(req, res, next, studentId) {
       conditions.push("br.status = 'pending'");
     }
     if (search && !studentId) {
-      conditions.push("(s.registration_no LIKE ? OR COALESCE(bc.accession_number, requested_copy.accession_number) LIKE ? OR b.acc_no LIKE ?)");
-      values.push(`%${search}%`, `%${search}%`, `%${search}%`);
+      conditions.push("(s.registration_no LIKE ? OR COALESCE(bc.accession_number, requested_copy.accession_number) LIKE ?)");
+      values.push(`%${search}%`, `%${search}%`);
     }
     const whereClause = `WHERE ${conditions.join(" AND ")}`;
     const [countRows] = await pool.query(`SELECT COUNT(*) AS total ${REQUEST_JOINS} ${whereClause}`, values);
@@ -440,8 +440,8 @@ async function listBorrows(req, res, next) {
       values.push(to);
     }
     if (search) {
-      conditions.push("(s.registration_no LIKE ? OR bc.accession_number LIKE ? OR b.acc_no LIKE ?)");
-      values.push(`%${search}%`, `%${search}%`, `%${search}%`);
+      conditions.push("(s.registration_no LIKE ? OR bc.accession_number LIKE ?)");
+      values.push(`%${search}%`, `%${search}%`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";

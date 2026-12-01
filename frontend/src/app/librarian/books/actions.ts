@@ -17,6 +17,7 @@ export async function getBookCopiesAction(bookId: number, status?: string): Prom
 export async function addBookCopiesAction(bookId: number, copies: { accessionNumber: string; shelfNumber?: string }[], registerLegacy = false): Promise<ActionResult<{ copies: BookCopyResponse[] }>> { return private_api_call({ path: `books/${bookId}/copies`, method: "POST", body: { copies, register_legacy: registerLegacy } }); }
 export async function updateBookCopyAction(copyId: number, body: Record<string, unknown>): Promise<ActionResult<BookCopyResponse>> { return private_api_call({ path: `books/copies/${copyId}`, method: "PATCH", body }); }
 export async function deleteBookCopyAction(copyId: number): Promise<ActionResult<null>> { return private_api_call({ path: `books/copies/${copyId}`, method: "DELETE" }); }
+export async function assignAllAccessionsAction(bookId: number, startAccession: string, endAccession: string): Promise<ActionResult<{ assigned: { id: number; accessionNumber: string }[]; unassignedCount: number; generatedCount: number }>> { return private_api_call({ path: `books/${bookId}/copies/assign-accessions`, method: "POST", body: { startAccession, endAccession } }); }
 
 export async function createBookAction(formData: FormData): Promise<ActionResult<BookResponse>> {
   try {
@@ -36,9 +37,9 @@ export async function updateBookAction(id: number, formData: FormData): Promise<
   }
 }
 
-export async function importBooksFromFileAction(formData: FormData): Promise<ActionResult<{ imported: number; created: number; merged: number; failed: number; errors: { row: number; message: string }[] }>> {
+export async function importBooksFromFileAction(formData: FormData): Promise<ActionResult<{ imported: number; created: number; merged: number; matched: number; copiesCreated: number; copiesWithoutAccession: number; failed: number; errors: { row: number; message: string }[] }>> {
   try {
-    return await private_multipart_api_call<{ imported: number; created: number; merged: number; failed: number; errors: { row: number; message: string }[] }>({ path: "books/import", method: "POST", formData });
+    return await private_multipart_api_call<{ imported: number; created: number; merged: number; matched: number; copiesCreated: number; copiesWithoutAccession: number; failed: number; errors: { row: number; message: string }[] }>({ path: "books/import", method: "POST", formData });
   } catch (error) {
     console.error("importBooksFromFileAction failed:", error);
     return { success: false, data: null, message: error instanceof Error ? error.message : "Failed to import books" };

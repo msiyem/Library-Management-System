@@ -56,7 +56,6 @@ CREATE TABLE IF NOT EXISTS books (
   bill_details TEXT,
   source VARCHAR(150),
   call_number VARCHAR(100),
-  acc_no VARCHAR(30),
   remark TEXT,
   shelf_number VARCHAR(50),
   total_copies INT NOT NULL DEFAULT 1,
@@ -73,10 +72,10 @@ CREATE TABLE IF NOT EXISTS books (
   FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE RESTRICT,
   INDEX idx_books_title (title),
   INDEX idx_books_isbn (isbn),
-  UNIQUE INDEX uq_books_acc_no (acc_no)
+  INDEX idx_books_active_title (is_active, title)
 ) ENGINE=InnoDB;
 
--- One row per physical copy. Legacy books.acc_no is retained and is not copied here.
+-- One row per physical copy; accession numbers belong only to physical copies.
 CREATE TABLE IF NOT EXISTS book_copies (
   id INT AUTO_INCREMENT PRIMARY KEY,
   book_id INT NOT NULL,

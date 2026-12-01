@@ -25,6 +25,43 @@ async function migrate() {
 
     await connection.query(schemaSql);
 
+    // Preserve old book-level accession values, migrate each to an unnumbered
+    // physical copy when possible, then remove the obsolete books column.
+    await connection.query(`CREATE TABLE IF NOT EXISTS legacy_book_accessions (
+      book_id INT NOT NULL PRIMARY KEY,
+      accession_number VARCHAR(30) NOT NULL UNIQUE,
+      migrated_copy_id INT NULL,
+      preserved_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_legacy_accession_copy (migrated_copy_id)
+    ) ENGINE=InnoDB`);
+    const [oldAccNoColumn] = await connection.query(
+      "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'books' AND COLUMN_NAME = 'acc_no'",
+      [env.db.database],
+    );
+    if (oldAccNoColumn[0].count) {
+      await connection.query(`INSERT IGNORE INTO legacy_book_accessions (book_id, accession_number)
+        SELECT id, acc_no FROM books WHERE acc_no IS NOT NULL AND TRIM(acc_no) <> ''`);
+      const [legacyRows] = await connection.query("SELECT book_id, accession_number FROM legacy_book_accessions WHERE migrated_copy_id IS NULL ORDER BY book_id");
+      for (const legacy of legacyRows) {
+        const [[existing]] = await connection.query("SELECT id, book_id AS bookId FROM book_copies WHERE LOWER(accession_number) = LOWER(?) LIMIT 1", [legacy.accession_number]);
+        if (existing) {
+          if (Number(existing.bookId) === Number(legacy.book_id)) await connection.query("UPDATE legacy_book_accessions SET migrated_copy_id = ? WHERE book_id = ?", [existing.id, legacy.book_id]);
+          continue;
+        }
+        const [[candidate]] = await connection.query("SELECT id FROM book_copies WHERE book_id = ? AND (accession_number IS NULL OR TRIM(accession_number) = '') ORDER BY id LIMIT 1", [legacy.book_id]);
+        if (candidate) {
+          await connection.query("UPDATE book_copies SET accession_number = ? WHERE id = ? AND (accession_number IS NULL OR TRIM(accession_number) = '')", [legacy.accession_number, candidate.id]);
+          await connection.query("UPDATE legacy_book_accessions SET migrated_copy_id = ? WHERE book_id = ?", [candidate.id, legacy.book_id]);
+        }
+      }
+      const [oldAccIndex] = await connection.query(
+        "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'books' AND INDEX_NAME = 'uq_books_acc_no'",
+        [env.db.database],
+      );
+      if (oldAccIndex[0].count) await connection.query("ALTER TABLE books DROP INDEX uq_books_acc_no");
+      await connection.query("ALTER TABLE books DROP COLUMN acc_no");
+    }
+
     // CREATE TABLE IF NOT EXISTS does not update databases created from older schemas.
     // Add the book metadata and bulk student fields to existing installations.
     const bookColumns = [
@@ -37,7 +74,6 @@ async function migrate() {
       ["bill_details", "TEXT NULL"],
       ["source", "VARCHAR(150) NULL"],
       ["call_number", "VARCHAR(100) NULL"],
-      ["acc_no", "VARCHAR(30) NULL"],
       ["remark", "TEXT NULL"],
     ];
     for (const [column, definition] of bookColumns) {
@@ -60,18 +96,11 @@ async function migrate() {
       await connection.query("ALTER TABLE books ADD COLUMN legacy_untracked_available_copies INT NOT NULL DEFAULT 0");
       await connection.query("UPDATE books SET legacy_untracked_available_copies = available_copies");
     }
-    await connection.query("ALTER TABLE books MODIFY COLUMN acc_no VARCHAR(30) NULL");
     const [isbnColumns] = await connection.query(
       "SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'books' AND COLUMN_NAME = 'isbn'",
       [env.db.database],
     );
     if (isbnColumns[0]?.IS_NULLABLE === "NO") await connection.query("ALTER TABLE books MODIFY COLUMN isbn VARCHAR(30) NULL");
-    const [indexes] = await connection.query(
-      "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'books' AND INDEX_NAME = 'uq_books_acc_no'",
-      [env.db.database],
-    );
-    if (!indexes[0].count) await connection.query("ALTER TABLE books ADD UNIQUE INDEX uq_books_acc_no (acc_no)");
-
     // Editions are stored as ordinal numbers in the current schema. Older installs
     // may contain labels such as "2nd"; extract the numeric prefix before casting
     // so strict SQL modes do not reject the suffix as a truncated integer.

@@ -13,7 +13,7 @@ const BOOK_SELECT = `
   b.id, b.isbn, b.title, b.edition, b.language,
   b.volume, b.publication_place AS publicationPlace, b.publication_year AS publicationYear,
   b.binding, b.pages, b.price, b.bill_details AS billDetails, b.source,
-  b.call_number AS callNumber, b.acc_no AS accNo, b.remark,
+  b.call_number AS callNumber, b.remark,
   b.shelf_number AS shelfNumber,
   (b.total_copies + b.legacy_untracked_copies) AS totalCopies,
   (b.available_copies + b.legacy_untracked_available_copies) AS availableCopies,
@@ -109,8 +109,8 @@ async function createBook(req, res, next) {
       `INSERT INTO books
         (isbn, title, author_id, publisher_id, category_id, edition, volume, language,
          publication_place, publication_year, binding, pages, price, bill_details, source,
-         call_number, acc_no, remark, shelf_number, total_copies, available_copies, description, cover_image)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         call_number, remark, shelf_number, total_copies, available_copies, description, cover_image)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         isbn || null,
         title,
@@ -128,7 +128,6 @@ async function createBook(req, res, next) {
         bill_details || null,
         source || null,
         call_number || null,
-        null,
         remark || null,
         shelf_number || null,
         0,
@@ -278,8 +277,8 @@ async function listBooks(req, res, next) {
     const values = [];
 
     if (q) {
-      conditions.push("(b.title LIKE ? OR b.isbn LIKE ? OR b.acc_no LIKE ? OR a.name LIKE ? OR EXISTS (SELECT 1 FROM book_copies bc WHERE bc.book_id = b.id AND bc.accession_number LIKE ?))");
-      values.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+      conditions.push("(b.title LIKE ? OR b.isbn LIKE ? OR a.name LIKE ? OR EXISTS (SELECT 1 FROM book_copies bc WHERE bc.book_id = b.id AND bc.accession_number LIKE ?))");
+      values.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
     }
     if (isbn) {
       conditions.push("b.isbn LIKE ?");
@@ -343,6 +342,7 @@ const IMPORT_FIELDS = {
   publication_year: ["publication_year", "publicationyear", "pub_year"], binding: ["binding", "biending"], pages: ["pages"], price: ["price"],
   bill_details: ["bill_details", "billdetails"], source: ["source"], call_number: ["call_number", "callnumber"],
   acc_no: ["acc_no", "accno", "accession_no", "accession_number", "accessionnumber"], total_copies: ["total_copies", "totalcopies"],
+  available_copies: ["available_copies", "availablecopies"], status: ["status", "copy_status", "copystatus"], price: ["price", "price_bdt", "price_(bdt)"],
   shelf_number: ["shelf_number", "shelf", "rack"], acquisition_date: ["acquisition_date", "acquisitiondate"],
   remark: ["remark"], description: ["description"],
 };
@@ -358,6 +358,20 @@ async function resolveRelation(connection, table, idValue, nameValue) {
   return created.insertId;
 }
 
+async function insertImportedCopies(connection, bookId, copies) {
+  const validStatuses = new Set(["available", "borrowed", "lost", "damaged", "maintenance"]);
+  for (const copy of copies) {
+    const status = String(copy.status || "available").toLowerCase();
+    if (!validStatuses.has(status)) throw new Error(`Invalid physical copy status: ${status}.`);
+    if (copy.accessionNumber) await require("../utils/book-copy-inventory").assertAccessionNotReserved(connection, copy.accessionNumber, null, bookId);
+    await connection.query(
+      `INSERT INTO book_copies (book_id, accession_number, status, shelf_number, acquisition_date)
+       VALUES (?, ?, ?, ?, ?)` ,
+      [bookId, copy.accessionNumber || null, status, copy.shelfNumber || null, copy.acquisitionDate || null],
+    );
+  }
+}
+
 async function importBooks(req, res, next) {
   try {
     if (!req.file) throw ApiError.badRequest("Choose a CSV or Excel file to import.");
@@ -369,6 +383,9 @@ async function importBooks(req, res, next) {
     let imported = 0;
     let created = 0;
     let merged = 0;
+    let copiesCreated = 0;
+    let copiesWithoutAccession = 0;
+    let matched = 0;
     const errors = [];
     for (let i = 0; i < rows.length; i++) {
       const sourceRow = rows[i];
@@ -379,7 +396,8 @@ async function importBooks(req, res, next) {
         if (key) row[field] = normalized[key];
       }
       if (!row.title) { errors.push({ row: i + 2, message: "Title is required." }); continue; }
-      if (!row.acc_no || !/^[A-Za-z0-9._/-]{1,30}$/.test(row.acc_no)) { errors.push({ row: i + 2, message: "Each spreadsheet row must include one valid accession number (one row per physical copy)." }); continue; }
+      const type2 = Object.prototype.hasOwnProperty.call(normalized, "total_copies") || Object.prototype.hasOwnProperty.call(normalized, "available_copies");
+      if (row.acc_no && !/^[A-Za-z0-9._/-]{1,30}$/.test(row.acc_no)) { errors.push({ row: i + 2, message: "Accession number must be at most 30 letters, digits, or - / . _ characters." }); continue; }
       const connection = await pool.getConnection();
       let identityLockAcquired = false;
       let identityLockName = null;
@@ -392,8 +410,10 @@ async function importBooks(req, res, next) {
         const authorName = authorRows[0]?.name || "";
         const publisherId = await resolveRelation(connection, "publishers", row.publisher_id, row.publisher);
         const categoryId = await resolveRelation(connection, "categories", row.category_id, row.category);
-        const copies = Number(row.total_copies || 1);
-        if (copies !== 1) throw new Error("Use one spreadsheet row per physical copy; total_copies must be 1 or omitted.");
+        const copies = type2 ? Number(row.total_copies || 0) : 1;
+        const availableCopies = type2 ? Number(row.available_copies ?? row.total_copies) : 1;
+        if (!Number.isInteger(copies) || copies < 1) throw new Error("total_copies must be a positive integer.");
+        if (!Number.isInteger(availableCopies) || availableCopies < 0 || availableCopies > copies) throw new Error("available_copies must be between zero and total_copies.");
         const yearText = String(row.publication_year || "").trim();
         const yearMatch = yearText.match(/\b(\d{4})\b/);
         const year = yearMatch ? Number(yearMatch[1]) : null;
@@ -414,20 +434,38 @@ async function importBooks(req, res, next) {
         identityLockAcquired = true;
         const matches = await findBookByIdentity(connection, { title: row.title, authorName, edition, isbn });
         if (matches) {
+          if (type2) {
+            const [[existingCopyCount]] = await connection.query("SELECT COUNT(*) AS total FROM book_copies WHERE book_id = ?", [matches.id]);
+            const [[legacyCounts]] = await connection.query("SELECT legacy_untracked_copies AS total FROM books WHERE id = ?", [matches.id]);
+            if (existingCopyCount.total > 0 || legacyCounts.total > 0) { await connection.commit(); matched += 1; imported += 1; continue; }
+          }
+          if (!type2 && row.acc_no) {
+            const [[byAccession]] = await connection.query("SELECT id, book_id FROM book_copies WHERE LOWER(accession_number) = LOWER(?) LIMIT 1", [row.acc_no]);
+            if (byAccession) {
+              if (byAccession.book_id === matches.id) { await connection.commit(); matched += 1; imported += 1; continue; }
+              throw new Error("This accession number is already assigned to a different book.");
+            }
+          }
           await connection.query(`UPDATE books SET author_id = COALESCE(author_id, ?) WHERE id = ?`, [authorId, matches.id]);
-          await insertBookCopies(connection, matches.id, [{ accessionNumber: row.acc_no, shelfNumber: row.shelf_number, acquisitionDate: row.acquisition_date }]);
+          const copyRows = type2 ? Array.from({ length: copies }, (_, index) => ({ accessionNumber: index === 0 ? row.acc_no || null : null, shelfNumber: row.shelf_number, status: index < availableCopies ? (row.status || "available").toLowerCase() : "borrowed" })) : [{ accessionNumber: row.acc_no || null, shelfNumber: row.shelf_number, acquisitionDate: row.acquisition_date, status: (row.status || "available").toLowerCase() }];
+          await insertImportedCopies(connection, matches.id, copyRows);
           await syncBookInventory(connection, matches.id);
           merged += 1;
+          copiesCreated += copyRows.length;
+          copiesWithoutAccession += copyRows.filter((copy) => !copy.accessionNumber).length;
         } else {
           await connection.query(
-            `INSERT INTO books (isbn,title,author_id,publisher_id,category_id,edition,volume,language,publication_place,publication_year,binding,pages,price,bill_details,source,call_number,acc_no,remark,total_copies,available_copies,description)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-            [isbn,row.title,authorId,publisherId,categoryId,edition,row.volume||null,row.language||"English",row.publication_place||null,year,row.binding||null,row.pages||null,price,row.bill_details||null,row.source||null,row.call_number||null,null,row.remark||null,0,0,row.description||null],
+            `INSERT INTO books (isbn,title,author_id,publisher_id,category_id,edition,volume,language,publication_place,publication_year,binding,pages,price,bill_details,source,call_number,remark,total_copies,available_copies,description)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            [isbn,row.title,authorId,publisherId,categoryId,edition,row.volume||null,row.language||"English",row.publication_place||null,year,row.binding||null,row.pages||null,price,row.bill_details||null,row.source||null,row.call_number||null,row.remark||null,0,0,row.description||null],
           );
           const [[createdBook]] = await connection.query("SELECT LAST_INSERT_ID() AS id");
-          await insertBookCopies(connection, createdBook.id, [{ accessionNumber: row.acc_no, shelfNumber: row.shelf_number, acquisitionDate: row.acquisition_date }]);
+          const copyRows = type2 ? Array.from({ length: copies }, (_, index) => ({ accessionNumber: index === 0 ? row.acc_no || null : null, shelfNumber: row.shelf_number, status: index < availableCopies ? (row.status || "available").toLowerCase() : "borrowed" })) : [{ accessionNumber: row.acc_no || null, shelfNumber: row.shelf_number, acquisitionDate: row.acquisition_date, status: (row.status || "available").toLowerCase() }];
+          await insertImportedCopies(connection, createdBook.id, copyRows);
           await syncBookInventory(connection, createdBook.id);
           created += 1;
+          copiesCreated += copyRows.length;
+          copiesWithoutAccession += copyRows.filter((copy) => !copy.accessionNumber).length;
         }
         await connection.commit();
         imported += 1;
@@ -441,7 +479,7 @@ async function importBooks(req, res, next) {
         connection.release();
       }
     }
-    sendResponse(res, errors.length ? 207 : 201, { imported, created, merged, failed: errors.length, errors }, `Processed ${imported} book row(s): ${created} created, ${merged} merged.${errors.length ? ` ${errors.length} row(s) failed.` : ""}`);
+    sendResponse(res, errors.length ? 207 : 201, { imported, created, merged, matched, copiesCreated, copiesWithoutAccession, failed: errors.length, errors }, `Processed ${imported} rows: ${created} books created, ${merged} merged, ${matched} matched, ${copiesCreated} physical copies created (${copiesWithoutAccession} without accession).${errors.length ? ` ${errors.length} rows failed.` : ""}`);
   } catch (error) { next(error); }
 }
 

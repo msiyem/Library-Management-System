@@ -25,6 +25,7 @@ async function listBookCopies(req, res, next) {
     const { page, limit, offset } = getPagination(req.query, 100);
     const values = [bookId];
     let where = "WHERE bc.book_id = ?";
+    if (req.user.role === "student") where += " AND bc.accession_number IS NOT NULL AND TRIM(bc.accession_number) <> ''";
     if (req.query.status) { where += " AND bc.status = ?"; values.push(req.query.status); }
     const [[count]] = await pool.query(`SELECT COUNT(*) AS total ${COPY_JOINS} ${where}`, values);
     const [copies] = await pool.query(
@@ -105,9 +106,12 @@ async function updateBookCopy(req, res, next) {
       throw ApiError.conflict("A borrowed copy's status is controlled by its active transaction.");
     }
     if (body.accessionNumber && body.accessionNumber !== copy.accession_number) {
-      const [history] = await connection.query("SELECT id FROM borrow_transactions WHERE book_copy_id = ? LIMIT 1", [copy.id]);
-      if (history.length) throw ApiError.conflict("Accession numbers cannot be changed after a copy has appeared in loan history.");
       await assertAccessionNotReserved(connection, body.accessionNumber, copy.id, copy.book_id);
+    }
+    if (body.accessionNumber === copy.accession_number && Object.keys(body).length === 1) {
+      await connection.commit();
+      const [unchanged] = await pool.query(`SELECT ${COPY_SELECT} ${COPY_JOINS} WHERE bc.id = ?`, [copy.id]);
+      return sendResponse(res, 200, unchanged[0], "Accession number is unchanged.");
     }
     const fields = [];
     const values = [];
@@ -125,7 +129,7 @@ async function updateBookCopy(req, res, next) {
       values.push(copy.id);
       await connection.query(`UPDATE book_copies SET ${fields.join(", ")} WHERE id = ?`, values);
     }
-    await syncBookInventory(connection, copy.book_id);
+    if (body.status !== undefined) await syncBookInventory(connection, copy.book_id);
     await connection.commit();
     const [updated] = await pool.query(`SELECT ${COPY_SELECT} ${COPY_JOINS} WHERE bc.id = ?`, [copy.id]);
     sendResponse(res, 200, updated[0], "Physical copy updated successfully.");
@@ -164,4 +168,41 @@ async function archiveOrDeleteBookCopy(req, res, next) {
   } finally { connection.release(); }
 }
 
-module.exports = { listBookCopies, searchBookCopies, addBookCopies, updateBookCopy, archiveOrDeleteBookCopy };
+async function assignAccessionNumbersToUnassignedCopies(req, res, next) {
+  const connection = await pool.getConnection();
+  try {
+    const parse = (value, label) => {
+      const match = String(value).trim().match(/^(.*?)(\d+)$/);
+      if (!match) throw ApiError.badRequest(`${label} must end in digits, for example ACC-0200.`);
+      return { prefix: match[1], digits: match[2], number: Number(match[2]) };
+    };
+    const start = parse(req.body.startAccession, "Starting accession number");
+    const end = parse(req.body.endAccession, "Ending accession number");
+    if (start.prefix !== end.prefix || start.digits.length !== end.digits.length) throw ApiError.badRequest("Starting and ending accession numbers must use the same prefix and numeric padding.");
+    if (end.number < start.number) throw ApiError.badRequest("Ending accession number must be equal to or greater than the starting number.");
+    // The requested convention is start through end+1: ACC-0010..ACC-0014 assigns six numbers.
+    const sequenceCount = end.number - start.number + 2;
+    if (sequenceCount > 10000 || end.number + 1 > Number.MAX_SAFE_INTEGER) throw ApiError.badRequest("Accession number range is too large.");
+    const sequence = Array.from({ length: sequenceCount }, (_, index) => `${start.prefix}${String(start.number + index).padStart(start.digits.length, "0")}`);
+    if (sequence.some((value) => value.length > 30)) throw ApiError.badRequest("Generated accession number exceeds 30 characters.");
+    await connection.beginTransaction();
+    const [bookRows] = await connection.query("SELECT id FROM books WHERE id = ? FOR UPDATE", [req.params.id]);
+    if (!bookRows.length) throw ApiError.notFound("Book not found.");
+    const [copies] = await connection.query("SELECT id FROM book_copies WHERE book_id = ? AND (accession_number IS NULL OR TRIM(accession_number) = '') ORDER BY id FOR UPDATE", [req.params.id]);
+    if (!copies.length) throw ApiError.conflict("This book has no unassigned copies.");
+    const assignCount = Math.min(copies.length, sequence.length);
+    const assigned = [];
+    for (let index = 0; index < assignCount; index += 1) {
+      await assertAccessionNotReserved(connection, sequence[index], null, Number(req.params.id));
+      assigned.push({ id: copies[index].id, accessionNumber: sequence[index] });
+    }
+    for (const item of assigned) await connection.query("UPDATE book_copies SET accession_number = ? WHERE id = ? AND (accession_number IS NULL OR TRIM(accession_number) = '')", [item.accessionNumber, item.id]);
+    await connection.commit();
+    sendResponse(res, 200, { assigned, unassignedCount: copies.length, generatedCount: sequence.length }, `Assigned ${assigned.length} accession numbers; ${copies.length - assigned.length} copies remain unassigned.`);
+  } catch (error) {
+    try { await connection.rollback(); } catch (_) { /* transaction may not have started */ }
+    next(error);
+  } finally { connection.release(); }
+}
+
+module.exports = { listBookCopies, searchBookCopies, addBookCopies, updateBookCopy, archiveOrDeleteBookCopy, assignAccessionNumbersToUnassignedCopies };

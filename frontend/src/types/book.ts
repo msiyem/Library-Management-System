@@ -13,7 +13,6 @@ export interface BookResponse {
   billDetails?: string | null;
   source?: string | null;
   callNumber?: string | null;
-  accNo?: string | null;
   remark?: string | null;
   shelfNumber?: string | null;
   totalCopies: number;

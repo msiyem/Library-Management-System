@@ -22,8 +22,6 @@ function errorHandler(err, req, res, next) {
         ? "A book with this ISBN already exists. Check the catalog or enter a different ISBN."
         : /uq_book_copies_accession_number/i.test(err.sqlMessage || "")
           ? "A physical copy with this accession number already exists."
-          : /books\.uq_books_acc_no/i.test(err.sqlMessage || "")
-          ? "A legacy book record with this accession number already exists."
           : "A record with this value already exists.",
     });
   }

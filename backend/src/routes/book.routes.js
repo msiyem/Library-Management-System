@@ -15,6 +15,7 @@ const {
   updateBookCopySchema,
   copyIdParamSchema,
   searchBookCopiesSchema,
+  assignAllAccessionsSchema,
 } = require("../validators/book-copy.validation");
 const {
   listBookCopies,
@@ -22,6 +23,7 @@ const {
   addBookCopies,
   updateBookCopy,
   archiveOrDeleteBookCopy,
+  assignAccessionNumbersToUnassignedCopies,
 } = require("../controllers/book-copy.controller");
 
 router.use(authenticate);
@@ -30,6 +32,7 @@ router.get("/", validate(listBooksSchema), listBooks);
 router.get("/copies/search", authorize("librarian"), validate(searchBookCopiesSchema), searchBookCopies);
 router.get("/:id/copies", authorize("librarian", "student"), validate(listBookCopiesSchema), listBookCopies);
 router.post("/:id/copies", authorize("librarian"), validate(addBookCopiesSchema), addBookCopies);
+router.post("/:id/copies/assign-accessions", authorize("librarian"), validate(assignAllAccessionsSchema), assignAccessionNumbersToUnassignedCopies);
 router.patch("/copies/:copyId", authorize("librarian"), validate(updateBookCopySchema), updateBookCopy);
 router.delete("/copies/:copyId", authorize("librarian"), validate(copyIdParamSchema), archiveOrDeleteBookCopy);
 router.get("/:id", validate(bookIdParamSchema), getBook);

@@ -60,7 +60,6 @@ interface FormState {
   source: string;
 
   callNumber: string;
-  accNo: string;
   remark: string;
 
   totalCopies: string;
@@ -94,7 +93,6 @@ const emptyForm: FormState = {
   source: "",
 
   callNumber: "",
-  accNo: "",
   remark: "",
 
   totalCopies: "1",
@@ -138,7 +136,6 @@ function getInitialForm(
     source?: string | null;
     callNumber?: string | null;
     remark?: string | null;
-    accNo?: string | null;
   };
 
   return {
@@ -184,7 +181,6 @@ function getInitialForm(
 
     callNumber: bookData.callNumber ?? "",
 
-    accNo: bookData.accNo ?? "",
 
     remark: bookData.remark ?? "",
 

@@ -1,8 +1,8 @@
 const ApiError = require("./ApiError");
 
 async function assertAccessionNotReserved(connection, accessionNumber, exceptCopyId, bookId) {
-  const [legacy] = await connection.query("SELECT id FROM books WHERE LOWER(acc_no) = LOWER(?) AND (? IS NULL OR id <> ?) LIMIT 1", [accessionNumber, bookId || null, bookId || null]);
-  if (legacy.length) throw ApiError.conflict("This accession number is already used by a legacy book record.");
+  const [legacy] = await connection.query("SELECT book_id FROM legacy_book_accessions WHERE migrated_copy_id IS NULL AND LOWER(accession_number) = LOWER(?) LIMIT 1", [accessionNumber]);
+  if (legacy.length) throw ApiError.conflict("This accession number is preserved from a legacy book record and cannot be reused.");
   if (exceptCopyId) {
     const [existing] = await connection.query("SELECT id FROM book_copies WHERE LOWER(accession_number) = LOWER(?) AND id <> ? LIMIT 1", [accessionNumber, exceptCopyId]);
     if (existing.length) throw ApiError.conflict("This accession number is already assigned to another physical copy.");

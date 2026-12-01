@@ -54,4 +54,10 @@ const searchBookCopiesSchema = z.object({
   params: z.object({}).optional(),
 });
 
-module.exports = { listBookCopiesSchema, addBookCopiesSchema, updateBookCopySchema, copyIdParamSchema, searchBookCopiesSchema };
+const assignAllAccessionsSchema = z.object({
+  body: z.object({ startAccession: accessionNumber, endAccession: accessionNumber }),
+  query: z.object({}).optional(),
+  params: z.object({ id: z.coerce.number().int().positive() }),
+});
+
+module.exports = { listBookCopiesSchema, addBookCopiesSchema, updateBookCopySchema, copyIdParamSchema, searchBookCopiesSchema, assignAllAccessionsSchema };

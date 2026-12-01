@@ -70,12 +70,12 @@ export function BookCsvUploadDialog({
         toast.error(result.message || "Failed to import books.");
         return;
       }
-      const { imported, created, merged, failed, errors } = result.data;
+      const { imported, created, merged, matched, copiesCreated, copiesWithoutAccession, failed, errors } = result.data;
       if (failed) {
         const firstErrors = errors.slice(0, 3).map((item) => `Row ${item.row}: ${item.message}`).join(" ");
-        toast.warning(`Processed ${imported} row(s): ${created} created, ${merged} merged; ${failed} failed. ${firstErrors}`);
+        toast.warning(`Processed ${imported} rows: ${created} created, ${merged} merged, ${matched} matched, ${copiesCreated} copies created (${copiesWithoutAccession} without accession); ${failed} failed. ${firstErrors}`);
       } else {
-        toast.success(`Processed ${imported} row(s): ${created} created, ${merged} merged.`);
+        toast.success(`Processed ${imported} rows: ${created} created, ${merged} merged, ${matched} matched, ${copiesCreated} copies created (${copiesWithoutAccession} without accession).`);
       }
 
       removeFile();
@@ -112,7 +112,7 @@ export function BookCsvUploadDialog({
           </DialogTitle>
 
           <DialogDescription>
-            Upload one spreadsheet row per physical copy. Include Title and Accession Number columns; matching bibliographic rows are grouped under the same book.
+            Supports one row per copy (accession optional) or one row per title with total_copies and available_copies. Repeated bibliographic rows are grouped under the same book.
           </DialogDescription>
         </DialogHeader>
 
