@@ -59,7 +59,8 @@ export function IssueBookDialog() {
     setCopyId("");
     if (!option) { setCopies([]); return; }
     const result = await getBookCopiesAction(Number(option.value), "available");
-    setCopies(result.success ? result.data || [] : []);
+    const availableCopies = result.success ? result.data || [] : [];
+    setCopies(availableCopies.length > 1 ? availableCopies.slice(0, -1) : []);
   };
 
   const handleIssue = async () => {
@@ -141,7 +142,7 @@ export function IssueBookDialog() {
                 onSearch={searchBooks}
               />
             </div>
-            {book && <div><label className="mb-1 block text-sm font-medium">Physical copy</label><AsyncCombobox key={book.value} placeholder="Type to search accession number..." emptyText="No matching copies found." selected={copies.find((copy) => String(copy.id) === copyId) ? { value: copyId, label: copies.find((copy) => String(copy.id) === copyId)?.accessionNumber || "Copy", description: copies.find((copy) => String(copy.id) === copyId)?.shelfNumber ? `Shelf ${copies.find((copy) => String(copy.id) === copyId)?.shelfNumber}` : undefined } : null} onSelect={(option) => setCopyId(option?.value || "")} onSearch={async (query) => copies.filter((copy) => copy.accessionNumber?.toLowerCase().includes(query.trim().toLowerCase())).map((copy) => ({ value: String(copy.id), label: copy.accessionNumber || "Copy", description: copy.shelfNumber ? `Shelf ${copy.shelfNumber}` : undefined }))} /></div>}
+            {book && <div><label className="mb-1 block text-sm font-medium">Physical copy</label>{copies.length === 0 && <p className="mb-2 text-sm text-muted-foreground">The library must keep one copy available, so this book cannot be issued right now.</p>}<AsyncCombobox key={book.value} placeholder="Type to search accession number..." emptyText="No matching copies found." selected={copies.find((copy) => String(copy.id) === copyId) ? { value: copyId, label: copies.find((copy) => String(copy.id) === copyId)?.accessionNumber || "Copy", description: copies.find((copy) => String(copy.id) === copyId)?.shelfNumber ? `Shelf ${copies.find((copy) => String(copy.id) === copyId)?.shelfNumber}` : undefined } : null} onSelect={(option) => setCopyId(option?.value || "")} onSearch={async (query) => copies.filter((copy) => copy.accessionNumber?.toLowerCase().includes(query.trim().toLowerCase())).map((copy) => ({ value: String(copy.id), label: copy.accessionNumber || "Copy", description: copy.shelfNumber ? `Shelf ${copy.shelfNumber}` : undefined }))} /></div>}
             <TextInput id="issueDate" type="date" label="Issue Date" required value={issueDate} onChange={setIssueDate} />
           </div>
 

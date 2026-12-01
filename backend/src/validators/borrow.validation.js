@@ -72,7 +72,7 @@ const createBorrowRequestSchema = z.object({
 const listBorrowRequestSchema = z.object({
   body: z.object({}).optional(),
   query: z.object({
-    status: z.enum(["pending", "accepted", "rejected"]).optional(),
+    status: z.enum(["pending", "accepted", "rejected", "cancelled"]).optional(),
     search: z.string().optional(),
     page: z.string().optional(),
     limit: z.string().optional(),

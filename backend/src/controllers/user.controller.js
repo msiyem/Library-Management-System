@@ -151,6 +151,15 @@ async function listStudents(req, res, next) {
     const values = [];
     if (req.query.include_inactive !== "1") conditions.push("is_active = 1");
 
+    if (req.query.department) {
+      conditions.push("department = ?");
+      values.push(req.query.department);
+    }
+    if (req.query.session) {
+      conditions.push("session = ?");
+      values.push(req.query.session);
+    }
+
     if (search) {
       conditions.push("(name LIKE ? OR email LIKE ? OR registration_no LIKE ?)");
       values.push(`%${search}%`, `%${search}%`, `%${search}%`);
@@ -166,7 +175,13 @@ async function listStudents(req, res, next) {
       [...values, limit, offset],
     );
 
-    sendResponse(res, 200, { students: rows, meta: buildMeta(page, limit, total) }, "Students fetched successfully");
+    const [filterRows] = await pool.query(
+      "SELECT DISTINCT department, session FROM users WHERE role = 'student' AND (department IS NOT NULL OR session IS NOT NULL) ORDER BY department, session",
+    );
+    const departments = [...new Set(filterRows.map((row) => row.department).filter(Boolean))];
+    const sessions = [...new Set(filterRows.map((row) => row.session).filter(Boolean))];
+
+    sendResponse(res, 200, { students: rows, meta: buildMeta(page, limit, total), departments, sessions }, "Students fetched successfully");
   } catch (error) {
     next(error);
   }

@@ -120,7 +120,7 @@ CREATE TABLE IF NOT EXISTS borrow_requests (
   book_id INT NOT NULL,
   book_copy_id INT NULL,
   student_id INT NOT NULL,
-  status ENUM('pending', 'accepted', 'rejected') NOT NULL DEFAULT 'pending',
+  status ENUM('pending', 'accepted', 'rejected', 'cancelled') NOT NULL DEFAULT 'pending',
   rejection_reason VARCHAR(1000),
   approved_by INT,
   approved_at DATETIME,

@@ -18,22 +18,26 @@ import { getStudents } from "./actions";
 import { StudentExcelUploadButton } from "./student-excel-upload-button";
 import { AddStudentButton } from "./add-student-dialog";
 import { StudentStatusButton } from "./student-status-button";
+import { StudentDirectoryFilters } from "./student-directory-filters";
 
 export const metadata: Metadata = { title: "Students" };
 
 export default async function LibrarianStudentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ search?: string; page?: string }>;
+  searchParams: Promise<{ search?: string; department?: string; session?: string; page?: string }>;
 }) {
-  const { search, page } = await searchParams;
-  const result = await getStudents({ search, page: page ? Number(page) : 1, limit: 15 });
+  const { search, department, session, page } = await searchParams;
+  const result = await getStudents({ search, department, session, page: page ? Number(page) : 1, limit: 15 });
 
   return (
     <div className="space-y-6">
       <PageHeader title="Students" description="Browse students and view their borrowing history." />
 
-      <EntitySearchBar placeholder="Search by name, email, or registration no..." />
+      <div className="flex flex-wrap gap-3">
+        <EntitySearchBar placeholder="Search by name, email, or registration no..." className="w-full sm:w-96 flex-none" />
+        {result.success && result.data && <StudentDirectoryFilters departments={result.data.departments} sessions={result.data.sessions} />}
+      </div>
 
       <div className="flex flex-wrap justify-end gap-2">
         <AddStudentButton />

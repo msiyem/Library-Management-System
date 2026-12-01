@@ -10,6 +10,7 @@ const STATUS_TONE: Record<string, Tone> = {
   pending: "warning",
   accepted: "success",
   rejected: "danger",
+  cancelled: "danger",
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -19,6 +20,7 @@ const STATUS_LABEL: Record<string, string> = {
   pending: "Pending",
   accepted: "Accepted",
   rejected: "Rejected",
+  cancelled: "Cancelled",
 };
 
 const toneClasses: Record<Tone, string> = {

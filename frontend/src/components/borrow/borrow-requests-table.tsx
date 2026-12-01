@@ -18,7 +18,7 @@ export function BorrowRequestsTable({ requests }: { requests: BorrowRequestRespo
               <TableCell><StatusBadge status={request.status} /></TableCell>
               <TableCell className="text-muted-foreground">{formatDate(request.requestedAt)}</TableCell>
               <TableCell className="text-muted-foreground">
-                {request.status === "pending" ? "Waiting for librarian approval" : request.status === "rejected" ? <span>Request rejected{request.rejectionReason ? <span className="mt-1 block text-xs">Reason: {request.rejectionReason}</span> : null}</span> : request.issueDate ? `Book Borrowed · ${formatDate(request.issueDate)}${request.dueDate ? ` · Due ${formatDate(request.dueDate)}` : ""}` : "Book Borrowed"}
+                {request.status === "pending" ? "Waiting for librarian approval" : request.status === "cancelled" ? <span>Request cancelled{request.rejectionReason ? <span className="mt-1 block text-xs">{request.rejectionReason}</span> : null}</span> : request.status === "rejected" ? <span>Request rejected{request.rejectionReason ? <span className="mt-1 block text-xs">Reason: {request.rejectionReason}</span> : null}</span> : request.issueDate ? `Book Borrowed · ${formatDate(request.issueDate)}${request.dueDate ? ` · Due ${formatDate(request.dueDate)}` : ""}` : "Book Borrowed"}
               </TableCell>
             </TableRow>
           ))}

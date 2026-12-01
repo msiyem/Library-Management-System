@@ -1,4 +1,4 @@
-export type BorrowRequestStatus = "pending" | "accepted" | "rejected";
+export type BorrowRequestStatus = "pending" | "accepted" | "rejected" | "cancelled";
 
 export interface BorrowRequestResponse {
   id: number;

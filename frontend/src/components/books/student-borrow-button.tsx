@@ -19,7 +19,7 @@ export function StudentBorrowButton({ bookId, title, availableCopies }: StudentB
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [isRequesting, setIsRequesting] = useState(false);
-  const unavailable = availableCopies <= 0;
+  const unavailable = availableCopies <= 1;
 
   const handleRequest = async () => {
     setIsRequesting(true);
@@ -43,7 +43,7 @@ export function StudentBorrowButton({ bookId, title, availableCopies }: StudentB
     <Dialog open={open} onOpenChange={(nextOpen) => !isRequesting && setOpen(nextOpen)}>
       <Button className="w-full" size="sm" onClick={() => setOpen(true)} disabled={unavailable}>
         <BookPlus />
-        {unavailable ? "Unavailable" : "Borrow Request"}
+        {unavailable ? (availableCopies === 1 ? "Reserved copy" : "Unavailable") : "Borrow Request"}
       </Button>
       <DialogContent>
         <DialogHeader>

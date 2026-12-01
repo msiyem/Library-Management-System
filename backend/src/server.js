@@ -2,6 +2,7 @@ const app = require("./app");
 const env = require("./config/env");
 const pool = require("./config/db");
 const logger = require("./config/logger");
+const { startBorrowRequestExpiryJob } = require("./jobs/expire-borrow-requests");
 
 async function start() {
   try {
@@ -10,6 +11,7 @@ async function start() {
     const connection = await pool.getConnection();
     connection.release();
     logger.info("Connected to MySQL database:", env.db.database);
+    startBorrowRequestExpiryJob(logger);
 
     app.listen(env.port, () => {
       logger.info(`Server running on http://localhost:${env.port} (${env.nodeEnv})`);

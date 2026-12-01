@@ -4,7 +4,7 @@ import { private_api_call } from "@/actions/private_api_call";
 import type { ActionResult, PagedResult } from "@/types/api";
 import type { BorrowRequestResponse } from "@/types/borrow-request";
 
-export async function getBorrowRequests(params: { page?: number; limit?: number; search?: string; status?: "pending" | "accepted" | "rejected" }): Promise<ActionResult<PagedResult<BorrowRequestResponse>>> {
+export async function getBorrowRequests(params: { page?: number; limit?: number; search?: string; status?: "pending" | "accepted" | "rejected" | "cancelled" }): Promise<ActionResult<PagedResult<BorrowRequestResponse>>> {
   const query = new URLSearchParams({ page: String(params.page ?? 1), limit: String(params.limit ?? 15) });
   if (params.search?.trim()) query.set("search", params.search.trim());
   if (params.status) query.set("status", params.status);

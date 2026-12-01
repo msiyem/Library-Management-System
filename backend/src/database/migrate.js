@@ -225,6 +225,8 @@ async function migrate() {
     ) ENGINE=InnoDB`);
     await connection.query("INSERT IGNORE INTO library_settings (id, borrowing_period_days) VALUES (1, 15)");
 
+    await connection.query("ALTER TABLE borrow_requests MODIFY COLUMN status ENUM('pending', 'accepted', 'rejected', 'cancelled') NOT NULL DEFAULT 'pending'");
+
     // Replace destructive/relationship-erasing FK actions in older installations.
     const restrictiveForeignKeys = [
       ["borrow_transactions", "book_id", "books", "id", "fk_borrow_transactions_book_id"],

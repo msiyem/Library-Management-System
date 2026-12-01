@@ -5,6 +5,7 @@ const { getPagination, buildMeta } = require("../utils/pagination");
 const { currentAppDate, addDaysToDate } = require("../utils/date");
 
 const MAX_ACTIVE_BORROWS = 5;
+const MAX_PENDING_BORROW_REQUESTS = 10;
 
 const BORROW_SELECT = `
   bt.id,
@@ -68,6 +69,19 @@ async function ensureStudentCanBorrow(connection, studentId) {
   }
 }
 
+async function ensureCopyRemainsAvailable(connection, bookId) {
+  const [[inventory]] = await connection.query(
+    `SELECT
+       (SELECT COUNT(*) FROM book_copies WHERE book_id = ? AND status = 'available') AS physicalAvailable,
+       legacy_untracked_available_copies AS legacyAvailable
+     FROM books WHERE id = ?`,
+    [bookId, bookId],
+  );
+  if (!inventory || Number(inventory.physicalAvailable) + Number(inventory.legacyAvailable) <= 1) {
+    throw ApiError.conflict("The library must keep at least one copy available. This book cannot be borrowed or requested right now.");
+  }
+}
+
 async function issueBook(req, res, next) {
   const connection = await pool.getConnection();
   try {
@@ -91,6 +105,7 @@ async function issueBook(req, res, next) {
     const [copyRows] = await connection.query(`SELECT id, status FROM book_copies WHERE id = ? AND book_id = ? FOR UPDATE`, [book_copy_id, book_id]);
     if (!copyRows.length) throw ApiError.badRequest("The selected physical copy does not belong to this book.");
     if (copyRows[0].status !== "available") throw ApiError.conflict("The selected physical copy is not available.");
+    await ensureCopyRemainsAvailable(connection, book_id);
 
     const [duplicateRows] = await connection.query(`SELECT id FROM borrow_transactions WHERE book_id = ? AND student_id = ? AND status = 'borrowed' LIMIT 1`, [book_id, student_id]);
     if (duplicateRows.length) throw ApiError.conflict("The student already has this book borrowed.");
@@ -146,6 +161,7 @@ async function borrowBook(req, res, next) {
     const [copyRows] = await connection.query(`SELECT id, status FROM book_copies WHERE id = ? AND book_id = ? FOR UPDATE`, [book_copy_id, book_id]);
     if (!copyRows.length) throw ApiError.badRequest("The selected physical copy does not belong to this book.");
     if (copyRows[0].status !== "available") throw ApiError.conflict("The selected physical copy is not available.");
+    await ensureCopyRemainsAvailable(connection, book_id);
 
     const [activeBorrowRows] = await connection.query(
       `SELECT id FROM borrow_transactions WHERE book_id = ? AND student_id = ? AND status = 'borrowed' LIMIT 1`,
@@ -187,6 +203,7 @@ async function createBorrowRequest(req, res, next) {
   const connection = await pool.getConnection();
   try {
     const { book_id, book_copy_id } = req.body;
+    await require("../jobs/expire-borrow-requests").expirePendingBorrowRequests();
     await connection.beginTransaction();
     await ensureStudentCanBorrowForRequest(connection, req.user.id);
 
@@ -201,11 +218,7 @@ async function createBorrowRequest(req, res, next) {
       if (!copyRows.length) throw ApiError.badRequest("The selected copy does not belong to this book.");
       if (!copyRows[0].accession_number || copyRows[0].status !== "available") throw ApiError.conflict("The selected physical copy is not available for request.");
     }
-    const [[inventory]] = await connection.query(`SELECT COUNT(*) AS physical_available FROM book_copies WHERE book_id = ? AND status = 'available'`, [book_id]);
-    const [[legacyInventory]] = await connection.query(`SELECT legacy_untracked_available_copies AS available FROM books WHERE id = ?`, [book_id]);
-    if (inventory.physical_available + Number(legacyInventory.available) <= 0) {
-      throw ApiError.conflict("No copies of this book are currently available.");
-    }
+    await ensureCopyRemainsAvailable(connection, book_id);
 
     const [activeBorrowRows] = await connection.query(
       `SELECT id FROM borrow_transactions WHERE book_id = ? AND student_id = ? AND status = 'borrowed' LIMIT 1`,
@@ -216,13 +229,11 @@ async function createBorrowRequest(req, res, next) {
     }
 
     const [pendingRows] = await connection.query(
-      book_copy_id
-        ? `SELECT id FROM borrow_requests WHERE student_id = ? AND book_copy_id = ? AND status = 'pending' LIMIT 1 FOR UPDATE`
-        : `SELECT id FROM borrow_requests WHERE book_id = ? AND student_id = ? AND status = 'pending' LIMIT 1 FOR UPDATE`,
-      book_copy_id ? [req.user.id, book_copy_id] : [book_id, req.user.id],
+      `SELECT id FROM borrow_requests WHERE book_id = ? AND student_id = ? AND status = 'pending' LIMIT 1 FOR UPDATE`,
+      [book_id, req.user.id],
     );
     if (pendingRows.length > 0) {
-      throw ApiError.conflict("You already have a pending request for this book.");
+      throw ApiError.conflict("You already have a pending request for this book. You cannot request another copy until it is processed.");
     }
 
     const [result] = await connection.query(
@@ -245,10 +256,19 @@ async function ensureStudentCanBorrowForRequest(connection, studentId) {
   const [rows] = await connection.query("SELECT id, role, is_active FROM users WHERE id = ? FOR UPDATE", [studentId]);
   if (!rows.length || rows[0].role !== "student") throw ApiError.badRequest("A valid student account is required.");
   if (!rows[0].is_active) throw ApiError.conflict("This student account is inactive and cannot request books.");
+
+  const [[counts]] = await connection.query(
+    `SELECT COUNT(*) AS pendingRequests FROM borrow_requests WHERE student_id = ? AND status = 'pending'`,
+    [studentId],
+  );
+  if (Number(counts.pendingRequests) >= MAX_PENDING_BORROW_REQUESTS) {
+    throw ApiError.conflict(`A student can have at most ${MAX_PENDING_BORROW_REQUESTS} pending borrow requests at a time.`);
+  }
 }
 
 async function getBorrowRequests(req, res, next, studentId) {
   try {
+    await require("../jobs/expire-borrow-requests").expirePendingBorrowRequests();
     const { status, search } = req.query;
     const { page, limit, offset } = getPagination(req.query, 15);
     const conditions = [];
@@ -290,6 +310,7 @@ function myBorrowRequests(req, res, next) {
 async function processBorrowRequest(req, res, next, outcome) {
   const connection = await pool.getConnection();
   try {
+    await require("../jobs/expire-borrow-requests").expirePendingBorrowRequests();
     const requestId = Number(req.params.id);
     if (!Number.isInteger(requestId) || requestId <= 0) throw ApiError.badRequest("A valid request is required.");
     await connection.beginTransaction();
@@ -318,6 +339,7 @@ async function processBorrowRequest(req, res, next, outcome) {
     const [copyRows] = await connection.query(`SELECT id, status FROM book_copies WHERE id = ? AND book_id = ? FOR UPDATE`, [copyId, request.book_id]);
     if (!copyRows.length) throw ApiError.badRequest("The selected physical copy does not belong to this book.");
     if (copyRows[0].status !== "available") throw ApiError.conflict("The selected physical copy is no longer available.");
+    await ensureCopyRemainsAvailable(connection, request.book_id);
 
     const [activeBorrowRows] = await connection.query(
       `SELECT id FROM borrow_transactions WHERE book_id = ? AND student_id = ? AND status = 'borrowed' LIMIT 1`,
