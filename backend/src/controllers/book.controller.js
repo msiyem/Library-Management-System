@@ -269,7 +269,7 @@ async function deleteBook(req, res, next) {
 
 async function listBooks(req, res, next) {
   try {
-    const { q, isbn, author, publisher, category, availability } = req.query;
+    const { q, isbn, author, publisher, category, availability, missing_field: missingField } = req.query;
     const { page, limit, offset } = getPagination(req.query, 12);
 
     const canViewArchived = req.user.role === "librarian" && req.query.include_archived === "true";
@@ -296,6 +296,21 @@ async function listBooks(req, res, next) {
       conditions.push("b.category_id = ?");
       values.push(category);
     }
+    const missingFieldConditions = {
+      isbn: "(b.isbn IS NULL OR TRIM(b.isbn) = '')",
+      author: "b.author_id IS NULL",
+      publisher: "b.publisher_id IS NULL",
+      category: "b.category_id IS NULL",
+      edition: "b.edition IS NULL",
+      publication_year: "b.publication_year IS NULL",
+      language: "(b.language IS NULL OR TRIM(b.language) = '')",
+      price: "b.price IS NULL",
+      publication_place: "(b.publication_place IS NULL OR TRIM(b.publication_place) = '')",
+      call_number: "(b.call_number IS NULL OR TRIM(b.call_number) = '')",
+      shelf_number: "(b.shelf_number IS NULL OR TRIM(b.shelf_number) = '')",
+      description: "(b.description IS NULL OR TRIM(b.description) = '')",
+    };
+    if (missingField && req.user.role === "librarian") conditions.push(missingFieldConditions[missingField]);
     if (availability === "available") {
       conditions.push(req.user.role === "student"
         ? "(EXISTS (SELECT 1 FROM book_copies bc WHERE bc.book_id = b.id AND bc.status = 'available') OR b.legacy_untracked_available_copies > 0)"

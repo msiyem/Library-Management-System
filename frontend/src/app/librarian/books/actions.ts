@@ -37,6 +37,14 @@ export async function updateBookAction(id: number, formData: FormData): Promise<
   }
 }
 
+export async function updateBookDetailsAction(id: number, body: Record<string, string | number | null>): Promise<ActionResult<BookResponse>> {
+  try {
+    return await private_api_call<BookResponse>({ path: `books/${id}`, method: "PUT", body });
+  } catch (error) {
+    return { success: false, data: null, message: error instanceof Error ? error.message : "Failed to update book" };
+  }
+}
+
 export async function importBooksFromFileAction(formData: FormData): Promise<ActionResult<{ imported: number; created: number; merged: number; matched: number; copiesCreated: number; copiesWithoutAccession: number; failed: number; errors: { row: number; message: string }[] }>> {
   try {
     return await private_multipart_api_call<{ imported: number; created: number; merged: number; matched: number; copiesCreated: number; copiesWithoutAccession: number; failed: number; errors: { row: number; message: string }[] }>({ path: "books/import", method: "POST", formData });

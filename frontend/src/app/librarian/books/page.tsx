@@ -22,6 +22,7 @@ export default async function LibrarianBooksPage({
     q: sp.q,
     category: sp.category,
     availability: sp.availability as BookFilters["availability"],
+    missingField: sp.missing_field,
     page: sp.page ? Number(sp.page) : 1,
     limit: 12,
     includeArchived: true,
@@ -38,7 +39,7 @@ export default async function LibrarianBooksPage({
     <div className="space-y-6">
       <PageHeader title="Manage Books" description="Add, edit, archive, and remove books from the catalog. Archived books stay out of borrowing searches." />
 
-      <BookFilterBar categories={categoriesResult.data ?? []} />
+      <BookFilterBar categories={categoriesResult.data ?? []} showMissingFieldFilter />
 
       {!booksResult.success || !booksResult.data ? (
         <ErrorState description={booksResult.message} />

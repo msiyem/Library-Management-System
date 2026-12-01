@@ -3,15 +3,15 @@ const { z } = require("zod");
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 
 const numericStringOptional = z
-  .union([z.string(), z.number()])
+  .union([z.string(), z.number(), z.null()])
   .optional()
-  .transform((v) => (v === undefined || v === "" ? undefined : Number(v)));
+  .transform((v) => (v === undefined ? undefined : v === "" || v === null ? null : Number(v)));
 const optionalText = z.string().optional();
-const optionalYear = z.union([z.string(), z.number()]).optional().transform((v) => v === undefined || v === "" ? undefined : Number(v));
-const optionalPrice = z.union([z.string(), z.number()]).optional().transform((v) => v === undefined || v === "" ? undefined : Number(v));
+const optionalYear = z.union([z.string(), z.number(), z.null()]).optional().transform((v) => v === undefined ? undefined : v === "" || v === null ? null : Number(v));
+const optionalPrice = z.union([z.string(), z.number(), z.null()]).optional().transform((v) => v === undefined ? undefined : v === "" || v === null ? null : Number(v));
 const optionalEdition = z.preprocess(
-  (value) => value === undefined || value === "" || value === null ? undefined : Number(value),
-  z.number().int().positive().optional(),
+  (value) => value === undefined ? undefined : value === "" || value === null ? null : Number(value),
+  z.union([z.number().int().positive(), z.null()]).optional(),
 );
 
 const bookFields = {
@@ -52,7 +52,7 @@ const newCopiesSchema = z.preprocess((value) => {
 
 const createBookSchema = z.object({
   body: z.object({
-    isbn: z.string().min(3, "ISBN must contain at least 3 characters.").optional(),
+    isbn: z.union([z.string().min(3, "ISBN must contain at least 3 characters."), z.literal("")]).optional(),
     title: z.string().min(1, "Title is required."),
     author_id: numericStringOptional,
     author_name: z.string().max(150).optional(),
@@ -71,7 +71,7 @@ const createBookSchema = z.object({
 
 const updateBookSchema = z.object({
   body: z.object({
-    isbn: z.string().min(3).optional(),
+    isbn: z.union([z.string().min(3), z.literal("")]).optional(),
     title: z.string().min(1).optional(),
     author_id: numericStringOptional,
     publisher_id: numericStringOptional,
@@ -101,6 +101,7 @@ const listBooksSchema = z.object({
     publisher: z.string().optional(),
     category: z.string().optional(),
     availability: z.enum(["available", "borrowed"]).optional(),
+    missing_field: z.enum(["isbn", "author", "publisher", "category", "edition", "publication_year", "language", "price", "publication_place", "call_number", "shelf_number", "description"]).optional(),
     include_archived: z.enum(["true", "false"]).optional(),
     page: z.string().optional(),
     limit: z.string().optional(),

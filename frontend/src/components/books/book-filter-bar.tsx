@@ -11,6 +11,7 @@ import type { CategoryResponse } from "@/types/category";
 
 interface BookFilterBarProps {
   categories: CategoryResponse[];
+  showMissingFieldFilter?: boolean;
 }
 
 const AVAILABILITY_OPTIONS = [
@@ -19,7 +20,7 @@ const AVAILABILITY_OPTIONS = [
   { label: "Currently Borrowed", value: "borrowed" },
 ];
 
-export function BookFilterBar({ categories }: BookFilterBarProps) {
+export function BookFilterBar({ categories, showMissingFieldFilter = false }: BookFilterBarProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -34,6 +35,24 @@ export function BookFilterBar({ categories }: BookFilterBarProps) {
     } else {
       params.set(key, value);
     }
+    params.delete("page");
+    router.push(`${pathname}?${params.toString()}`);
+  };
+
+  const updateCategory = (value: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (!value || value === "all") params.delete("category");
+    else params.set("category", value);
+    if (value !== "all" && params.get("missing_field") === "category") params.delete("missing_field");
+    params.delete("page");
+    router.push(`${pathname}?${params.toString()}`);
+  };
+
+  const updateMissingField = (value: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (!value || value === "all") params.delete("missing_field");
+    else params.set("missing_field", value);
+    if (value === "category") params.delete("category");
     params.delete("page");
     router.push(`${pathname}?${params.toString()}`);
   };
@@ -58,7 +77,7 @@ export function BookFilterBar({ categories }: BookFilterBarProps) {
 
       <DefaultSelect
         value={searchParams.get("category") ?? "all"}
-        onValueChange={(value) => updateParam("category", value)}
+        onValueChange={updateCategory}
         placeholder="Category"
         className="w-full sm:w-44"
         options={[{ label: "All Categories", value: "all" }, ...categories.map((c) => ({ label: c.name, value: String(c.id) }))]}
@@ -71,6 +90,30 @@ export function BookFilterBar({ categories }: BookFilterBarProps) {
         className="w-full sm:w-44"
         options={AVAILABILITY_OPTIONS}
       />
+
+      {showMissingFieldFilter && (
+        <DefaultSelect
+          value={searchParams.get("missing_field") ?? "all"}
+          onValueChange={updateMissingField}
+          placeholder="Missing field"
+          className="w-full sm:w-52"
+          options={[
+            { label: "All Fields", value: "all" },
+            { label: "ISBN", value: "isbn" },
+            { label: "Author", value: "author" },
+            { label: "Publisher", value: "publisher" },
+            { label: "Category", value: "category" },
+            { label: "Edition", value: "edition" },
+            { label: "Publication year", value: "publication_year" },
+            { label: "Language", value: "language" },
+            { label: "Price", value: "price" },
+            { label: "Publication place", value: "publication_place" },
+            { label: "Call number", value: "call_number" },
+            { label: "Shelf number", value: "shelf_number" },
+            { label: "Description", value: "description" },
+          ]}
+        />
+      )}
     </div>
   );
 }
