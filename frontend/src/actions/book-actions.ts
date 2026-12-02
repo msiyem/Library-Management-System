@@ -14,6 +14,7 @@ function buildQuery(filters: BookFilters): string {
   if (filters.availability) params.set("availability", filters.availability);
   if (filters.missingField) params.set("missing_field", filters.missingField);
   if (filters.includeArchived) params.set("include_archived", "true");
+  if (filters.archivedOnly) params.set("archived_only", "true");
   params.set("page", String(filters.page ?? 1));
   params.set("limit", String(filters.limit ?? 12));
   return params.toString();

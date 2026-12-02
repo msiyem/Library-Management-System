@@ -25,7 +25,42 @@ async function migrate() {
 
     await connection.query(schemaSql);
 
-<<<<<<< Updated upstream
+    // Earlier deployments used acc_no and a reduced copy table. Adapt that table
+    // in place so existing accession numbers and copy IDs are preserved.
+    const [copyColumnRows] = await connection.query(
+      "SELECT COLUMN_NAME, COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'book_copies'",
+      [env.db.database],
+    );
+    const copyColumns = new Set(copyColumnRows.map((row) => row.COLUMN_NAME));
+    if (!copyColumns.has("accession_number")) {
+      if (copyColumns.has("acc_no")) {
+        await connection.query("ALTER TABLE book_copies CHANGE COLUMN acc_no accession_number VARCHAR(30) NULL");
+      } else {
+        await connection.query("ALTER TABLE book_copies ADD COLUMN accession_number VARCHAR(30) NULL AFTER book_id");
+      }
+    }
+    const copyMetadataColumns = [
+      ["shelf_number", "VARCHAR(50) NULL"],
+      ["acquisition_date", "DATE NULL"],
+      ["remarks", "TEXT NULL"],
+    ];
+    for (const [column, definition] of copyMetadataColumns) {
+      if (!copyColumns.has(column)) await connection.query(`ALTER TABLE book_copies ADD COLUMN \`${column}\` ${definition}`);
+    }
+    const statusColumn = copyColumnRows.find((row) => row.COLUMN_NAME === "status");
+    if (statusColumn?.COLUMN_TYPE.startsWith("enum(")) {
+      const existingStatuses = [...statusColumn.COLUMN_TYPE.matchAll(/'((?:[^']|'')*)'/g)].map((match) => match[1].replace(/''/g, "'"));
+      const expandedStatuses = [...new Set([...existingStatuses, "available", "issued", "borrowed", "lost", "damaged", "maintenance", "archived"])];
+      const enumSql = expandedStatuses.map((value) => `'${value.replace(/'/g, "''")}'`).join(",");
+      await connection.query(`ALTER TABLE book_copies MODIFY COLUMN status ENUM(${enumSql}) NOT NULL DEFAULT 'available'`);
+      if (expandedStatuses.includes("issued")) {
+        await connection.query("UPDATE book_copies SET status = 'borrowed' WHERE status = 'issued'");
+      }
+      const normalizedStatuses = expandedStatuses.filter((value) => value !== "issued");
+      const normalizedEnumSql = normalizedStatuses.map((value) => `'${value.replace(/'/g, "''")}'`).join(",");
+      await connection.query(`ALTER TABLE book_copies MODIFY COLUMN status ENUM(${normalizedEnumSql}) NOT NULL DEFAULT 'available'`);
+    }
+
     // Preserve old book-level accession values, migrate each to an unnumbered
     // physical copy when possible, then remove the obsolete books column.
     await connection.query(`CREATE TABLE IF NOT EXISTS legacy_book_accessions (
@@ -61,42 +96,6 @@ async function migrate() {
       );
       if (oldAccIndex[0].count) await connection.query("ALTER TABLE books DROP INDEX uq_books_acc_no");
       await connection.query("ALTER TABLE books DROP COLUMN acc_no");
-=======
-    // Earlier deployments used acc_no and a reduced copy table. Adapt that table
-    // in place so existing accession numbers and copy IDs are preserved.
-    const [copyColumnRows] = await connection.query(
-      "SELECT COLUMN_NAME, COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'book_copies'",
-      [env.db.database],
-    );
-    const copyColumns = new Set(copyColumnRows.map((row) => row.COLUMN_NAME));
-    if (!copyColumns.has("accession_number")) {
-      if (copyColumns.has("acc_no")) {
-        await connection.query("ALTER TABLE book_copies CHANGE COLUMN acc_no accession_number VARCHAR(30) NULL");
-      } else {
-        await connection.query("ALTER TABLE book_copies ADD COLUMN accession_number VARCHAR(30) NULL AFTER book_id");
-      }
-    }
-    const copyMetadataColumns = [
-      ["shelf_number", "VARCHAR(50) NULL"],
-      ["acquisition_date", "DATE NULL"],
-      ["remarks", "TEXT NULL"],
-    ];
-    for (const [column, definition] of copyMetadataColumns) {
-      if (!copyColumns.has(column)) await connection.query(`ALTER TABLE book_copies ADD COLUMN \`${column}\` ${definition}`);
-    }
-    const statusColumn = copyColumnRows.find((row) => row.COLUMN_NAME === "status");
-    if (statusColumn?.COLUMN_TYPE.startsWith("enum(")) {
-      const existingStatuses = [...statusColumn.COLUMN_TYPE.matchAll(/'((?:[^']|'')*)'/g)].map((match) => match[1].replace(/''/g, "'"));
-      const expandedStatuses = [...new Set([...existingStatuses, "available", "issued", "borrowed", "lost", "damaged", "maintenance", "archived"])];
-      const enumSql = expandedStatuses.map((value) => `'${value.replace(/'/g, "''")}'`).join(",");
-      await connection.query(`ALTER TABLE book_copies MODIFY COLUMN status ENUM(${enumSql}) NOT NULL DEFAULT 'available'`);
-      if (expandedStatuses.includes("issued")) {
-        await connection.query("UPDATE book_copies SET status = 'borrowed' WHERE status = 'issued'");
-      }
-      const normalizedStatuses = expandedStatuses.filter((value) => value !== "issued");
-      const normalizedEnumSql = normalizedStatuses.map((value) => `'${value.replace(/'/g, "''")}'`).join(",");
-      await connection.query(`ALTER TABLE book_copies MODIFY COLUMN status ENUM(${normalizedEnumSql}) NOT NULL DEFAULT 'available'`);
->>>>>>> Stashed changes
     }
 
     // CREATE TABLE IF NOT EXISTS does not update databases created from older schemas.

@@ -25,7 +25,6 @@ export default async function LibrarianBooksPage({
     missingField: sp.missing_field,
     page: sp.page ? Number(sp.page) : 1,
     limit: 12,
-    includeArchived: true,
   };
 
   const [booksResult, categoriesResult, publishersResult, authorsResult] = await Promise.all([

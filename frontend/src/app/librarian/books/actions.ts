@@ -62,3 +62,11 @@ export async function deleteBookAction(id: number): Promise<ActionResult<null>> 
     return { success: false, data: null, message: error instanceof Error ? error.message : "Failed to delete book" };
   }
 }
+
+export async function setBookActiveAction(id: number, isActive: boolean): Promise<ActionResult<null>> {
+  try {
+    return await private_api_call<null>({ path: `books/${id}/status`, method: "PATCH", body: { is_active: isActive } });
+  } catch (error) {
+    return { success: false, data: null, message: error instanceof Error ? error.message : "Failed to update book status" };
+  }
+}

@@ -231,25 +231,36 @@ async function deleteBook(req, res, next) {
     await connection.beginTransaction();
     const [bookRows] = await connection.query(`SELECT id, is_active, cover_image FROM books WHERE id = ? FOR UPDATE`, [id]);
     if (!bookRows.length) throw ApiError.notFound("Book not found.");
+    if (Number(bookRows[0].is_active) === 1) {
+      // The first delete always archives; keep every related row intact.
+      await connection.query("UPDATE books SET is_active = 0 WHERE id = ?", [id]);
+      await connection.commit();
+      return sendResponse(res, 200, null, "Book archived. Its copies, accession numbers, requests, and borrowing history were preserved.");
+    }
+
+    // Archived books can be purged only after all active loans are returned.
     const [activeBorrows] = await connection.query(
-      `SELECT COUNT(*) AS count FROM borrow_transactions WHERE book_id = ? AND status = 'borrowed'`,
+      `SELECT id FROM borrow_transactions WHERE book_id = ? AND status = 'borrowed' LIMIT 1`,
       [id],
     );
-    if (activeBorrows[0].count > 0) {
-      throw ApiError.conflict("This book has copies currently borrowed and cannot be deleted.");
+    if (activeBorrows.length > 0) {
+      throw ApiError.conflict("This book cannot be permanently deleted because one or more copies are currently borrowed. Please return all copies first.");
     }
-    const [[history]] = await connection.query(
-      `SELECT (SELECT COUNT(*) FROM borrow_transactions WHERE book_id = ?) +
-              (SELECT COUNT(*) FROM borrow_requests WHERE book_id = ?) +
-              (SELECT COUNT(*) FROM book_copies WHERE book_id = ?) AS count`, [id, id, id],
+
+    // Transaction rows have a restrictive FK to books and copies. Keep them intact
+    // rather than silently destroying history or detaching their book identity.
+    const [historicalTransactions] = await connection.query(
+      "SELECT id FROM borrow_transactions WHERE book_id = ? LIMIT 1",
+      [id],
     );
-    if (history.count > 0) {
-      await connection.query("UPDATE book_copies SET status = 'archived' WHERE book_id = ? AND status <> 'borrowed'", [id]);
-      await syncBookInventory(connection, id);
-      await connection.query(`UPDATE books SET is_active = 0 WHERE id = ?`, [id]);
-      await connection.commit();
-      return sendResponse(res, 200, null, "Book archived because it has borrowing history or requests.");
+    if (historicalTransactions.length > 0) {
+      throw ApiError.conflict("This book has borrowing history and cannot be permanently deleted without destroying transaction records. Keep it archived to preserve its history.");
     }
+
+    // Remove dependent requests first, then physical copies and the book. All steps
+    // are inside the same transaction and the book lock serializes against issue.
+    await connection.query("DELETE FROM borrow_requests WHERE book_id = ?", [id]);
+    await connection.query("DELETE FROM book_copies WHERE book_id = ?", [id]);
     await connection.query(`DELETE FROM books WHERE id = ?`, [id]);
     await connection.commit();
 
@@ -258,7 +269,24 @@ async function deleteBook(req, res, next) {
       fs.unlink(oldPath, () => {});
     }
 
-    sendResponse(res, 200, null, "Book deleted successfully");
+    sendResponse(res, 200, null, "Book and its physical copies were permanently deleted.");
+  } catch (error) {
+    try { await connection.rollback(); } catch (_) { /* transaction may not have started */ }
+    next(error);
+  } finally {
+    connection.release();
+  }
+}
+
+async function updateBookStatus(req, res, next) {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [books] = await connection.query("SELECT id FROM books WHERE id = ? FOR UPDATE", [req.params.id]);
+    if (!books.length) throw ApiError.notFound("Book not found.");
+    await connection.query("UPDATE books SET is_active = ? WHERE id = ?", [req.body.is_active ? 1 : 0, req.params.id]);
+    await connection.commit();
+    sendResponse(res, 200, null, req.body.is_active ? "Book restored to the active catalog." : "Book archived.");
   } catch (error) {
     try { await connection.rollback(); } catch (_) { /* transaction may not have started */ }
     next(error);
@@ -273,7 +301,8 @@ async function listBooks(req, res, next) {
     const { page, limit, offset } = getPagination(req.query, 12);
 
     const canViewArchived = req.user.role === "librarian" && req.query.include_archived === "true";
-    const conditions = canViewArchived ? [] : ["b.is_active = 1"];
+    const archiveOnly = req.user.role === "librarian" && req.query.archived_only === "true";
+    const conditions = archiveOnly ? ["b.is_active = 0"] : canViewArchived ? [] : ["b.is_active = 1"];
     const values = [];
 
     if (q) {
@@ -498,4 +527,4 @@ async function importBooks(req, res, next) {
   } catch (error) { next(error); }
 }
 
-module.exports = { createBook, updateBook, deleteBook, listBooks, getBook, importBooks };
+module.exports = { createBook, updateBook, updateBookStatus, deleteBook, listBooks, getBook, importBooks };

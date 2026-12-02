@@ -42,6 +42,7 @@ export interface BookFilters {
   availability?: "available" | "borrowed";
   missingField?: string;
   includeArchived?: boolean;
+  archivedOnly?: boolean;
   page?: number;
   limit?: number;
 }

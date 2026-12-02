@@ -8,7 +8,8 @@ export const librarianNavSections: NavSection[] = [
   {
     label: "Catalog",
     items: [
-      { title: "Books", url: "/librarian/books", icon: "BookOpen" },
+      { title: "Books", url: "/librarian/books", icon: "BookOpen", exactMatch: true },
+      { title: "Archive", url: "/librarian/books/archive", icon: "Archive", exactMatch: true },
       // { title: "Categories", url: "/librarian/categories", icon: "Tags" },
       // { title: "Authors", url: "/librarian/authors", icon: "UserSquare2" },
       // { title: "Publishers", url: "/librarian/publishers", icon: "Building2" },

@@ -1,6 +1,7 @@
 import {
   Home,
   BookOpen,
+  Archive,
   Tags,
   UserSquare2,
   Building2,
@@ -18,6 +19,7 @@ import type { IconName } from "./nav-types";
 export const ICON_REGISTRY: Record<IconName, LucideIcon> = {
   Home,
   BookOpen,
+  Archive,
   Tags,
   UserSquare2,
   Building2,

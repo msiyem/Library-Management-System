@@ -1,6 +1,7 @@
 export type IconName =
   | "Home"
   | "BookOpen"
+  | "Archive"
   | "Tags"
   | "UserSquare2"
   | "Building2"

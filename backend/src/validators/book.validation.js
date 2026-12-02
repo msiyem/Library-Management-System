@@ -92,6 +92,12 @@ const bookIdParamSchema = z.object({
   params: idParam,
 });
 
+const bookStatusSchema = z.object({
+  body: z.object({ is_active: z.boolean() }),
+  query: z.object({}).optional(),
+  params: idParam,
+});
+
 const listBooksSchema = z.object({
   body: z.object({}).optional(),
   query: z.object({
@@ -103,10 +109,11 @@ const listBooksSchema = z.object({
     availability: z.enum(["available", "borrowed"]).optional(),
     missing_field: z.enum(["isbn", "author", "publisher", "category", "edition", "publication_year", "language", "price", "publication_place", "call_number", "shelf_number", "description"]).optional(),
     include_archived: z.enum(["true", "false"]).optional(),
+    archived_only: z.enum(["true", "false"]).optional(),
     page: z.string().optional(),
     limit: z.string().optional(),
   }),
   params: z.object({}).optional(),
 });
 
-module.exports = { createBookSchema, updateBookSchema, bookIdParamSchema, listBooksSchema };
+module.exports = { createBookSchema, updateBookSchema, bookIdParamSchema, bookStatusSchema, listBooksSchema };

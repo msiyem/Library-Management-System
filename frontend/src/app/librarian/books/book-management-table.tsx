@@ -4,7 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { BookOpen, Pencil, Plus, Trash2, Copy } from "lucide-react";
+import { Archive, BookOpen, Pencil, Plus, Copy } from "lucide-react";
+// import { Trash2 } from "lucide-react"; // Re-enable with the permanent delete control.
 
 import { Button } from "@/components/ui/button";
 import {
@@ -19,7 +20,7 @@ import { AvailabilityBadge } from "@/components/shared/availability-badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { assetUrl } from "@/lib/const";
 import { BookFormDialog } from "./book-form-dialog";
-import { deleteBookAction } from "./actions";
+import { deleteBookAction, setBookActiveAction } from "./actions";
 import type { BookResponse } from "@/types/book";
 import type { CategoryResponse } from "@/types/category";
 import type { PublisherResponse } from "@/types/publisher";
@@ -32,9 +33,10 @@ interface BookManagementTableProps {
   categories: CategoryResponse[];
   publishers: PublisherResponse[];
   authors: AuthorResponse[];
+  archiveMode?: boolean;
 }
 
-export function BookManagementTable({ books, categories, publishers, authors }: BookManagementTableProps) {
+export function BookManagementTable({ books, categories, publishers, authors, archiveMode = false }: BookManagementTableProps) {
   const router = useRouter();
   const [formOpen, setFormOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
@@ -64,7 +66,7 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
     try {
       const result = await deleteBookAction(deleteTarget.id);
       if (result.success) {
-        toast.success("Book removed from the active catalog.");
+        toast.success(result.message || "Book removed from the active catalog.");
         setDeleteTarget(null);
         router.refresh();
       } else {
@@ -78,9 +80,16 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
     }
   };
 
+  const handleRestore = async (book: BookResponse) => {
+    const result = await setBookActiveAction(book.id, true);
+    if (!result.success) return toast.error(result.message || "Failed to restore book.");
+    toast.success(result.message || "Book restored to the active catalog.");
+    router.refresh();
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex justify-end gap-2">
+      {!archiveMode && <div className="flex justify-end gap-2">
         <Button className="gap-1.5" onClick={() => setCsvOpen(true)}>
           <Plus className="size-4" />
           Add Book from CSV
@@ -90,7 +99,7 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
           <Plus className="size-4" />
           Add Book
         </Button>
-      </div>
+      </div>}
 
       {books.length === 0 ? (
         <div className="rounded-xl border border-dashed p-12 text-center text-sm text-muted-foreground">
@@ -141,23 +150,42 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
                       {!!book.legacyUntrackedCopies && <p className="max-w-40 text-xs text-amber-700">{book.legacyUntrackedAvailableCopies ?? 0} legacy copy/copies need accession registration.</p>}
                     </TableCell>
                     <TableCell>
-                      {book.isActive ? <AvailabilityBadge availableCopies={book.availableCopies} /> : <span className="text-xs font-medium text-muted-foreground">Archived</span>}
+                      <div className="flex items-center gap-2">
+                        {book.isActive ? <AvailabilityBadge availableCopies={book.availableCopies} /> : <>
+                          <span className="text-xs font-medium text-muted-foreground">Archived</span>
+                          <Button variant="outline" size="sm" onClick={() => void handleRestore(book)}>Restore</Button>
+                        </>}
+                      </div>
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
                         <Button asChild variant="ghost" size="sm"><Link href={`/librarian/books/${book.id}`}>View</Link></Button>
-                        <Button variant="ghost" size="icon" className="size-8" title="Manage physical copies" onClick={() => setCopyBook(book)}><Copy className="size-3.5" /></Button>
-                        <Button variant="ghost" size="icon" className="size-8" onClick={() => openEdit(book)}>
+                        {/* <Button variant="ghost" size="icon" className="size-8" title="Manage physical copies" onClick={() => setCopyBook(book)}><Copy className="size-3.5" /></Button> */}
+                        {/* <Button variant="ghost" size="icon" className="size-8" onClick={() => openEdit(book)}>
                         <Pencil className="size-3.5" />
-                        </Button>
-                        <Button
+                        </Button> */}
+                        {!archiveMode && <Button
                           variant="ghost"
                           size="icon"
                           className="size-8 text-destructive hover:text-destructive"
+                          title="Archive book"
+                          aria-label={`Archive ${book.title}`}
+                          onClick={() => setDeleteTarget(book)}
+                        >
+                          <Archive className="size-3.5" />
+                        </Button>}
+                        {/* Permanent delete control, intentionally disabled for now:
+                        {archiveMode && <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 text-destructive hover:text-destructive"
+                          title="Permanently delete archived book"
+                          aria-label={`Permanently delete ${book.title}`}
                           onClick={() => setDeleteTarget(book)}
                         >
                           <Trash2 className="size-3.5" />
-                        </Button>
+                        </Button>}
+                        */}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -168,7 +196,7 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
         </div>
       )}
 
-      {formOpen && (
+      {!archiveMode && formOpen && (
         <BookFormDialog
           open={formOpen}
           onOpenChange={setFormOpen}
@@ -179,10 +207,10 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
         />
       )}
 
-      <BookCsvUploadDialog
+      {!archiveMode && <BookCsvUploadDialog
         open={csvOpen}
         onOpenChange={setCsvOpen}
-      />
+      />}
 
       <BookCopiesDialog book={copyBook} open={!!copyBook} onOpenChange={(open) => !open && setCopyBook(null)} />
 
@@ -192,9 +220,13 @@ export function BookManagementTable({ books, categories, publishers, authors }: 
         onConfirm={handleDelete}
         loading={deleting}
         variant="destructive"
-        title="Delete book?"
-        description={`If "${deleteTarget?.title}" has borrowing history or requests, it will be archived and kept for historical records. Otherwise it will be permanently removed.`}
-        confirmLabel="Archive / Remove"
+        title={archiveMode ? "Permanently delete book?" : "Archive book?"}
+        description={archiveMode
+          ? deleteTarget?.borrowedCopies
+            ? `One or more copies of "${deleteTarget.title}" are currently borrowed, so permanent deletion will be blocked. Return all copies first. Historical transaction records also prevent permanent deletion.`
+            : `Permanently remove "${deleteTarget?.title}" and its copies? Existing borrowing history will be preserved; if transaction history exists, deletion will be blocked.`
+          : `Move "${deleteTarget?.title}" to the Archive? Its book details, copies, accession numbers, requests, and borrowing history will be preserved.`}
+        confirmLabel={archiveMode ? "Permanently delete" : "Archive"}
       />
     </div>
   );

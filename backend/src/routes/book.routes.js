@@ -1,14 +1,14 @@
 const express = require("express");
 const router = express.Router();
 
-const { createBook, updateBook, deleteBook, listBooks, getBook, importBooks } = require("../controllers/book.controller");
+const { createBook, updateBook, updateBookStatus, deleteBook, listBooks, getBook, importBooks } = require("../controllers/book.controller");
 const multer = require("multer");
 const spreadsheetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } }).single("file");
 const { authenticate } = require("../middlewares/auth.middleware");
 const { authorize } = require("../middlewares/rbac.middleware");
 const { validate } = require("../middlewares/validate.middleware");
 const { upload } = require("../middlewares/upload.middleware");
-const { createBookSchema, updateBookSchema, bookIdParamSchema, listBooksSchema } = require("../validators/book.validation");
+const { createBookSchema, updateBookSchema, bookIdParamSchema, bookStatusSchema, listBooksSchema } = require("../validators/book.validation");
 const {
   listBookCopiesSchema,
   addBookCopiesSchema,
@@ -36,6 +36,7 @@ router.post("/:id/copies/assign-accessions", authorize("librarian"), validate(as
 router.patch("/copies/:copyId", authorize("librarian"), validate(updateBookCopySchema), updateBookCopy);
 router.delete("/copies/:copyId", authorize("librarian"), validate(copyIdParamSchema), archiveOrDeleteBookCopy);
 router.get("/:id", validate(bookIdParamSchema), getBook);
+router.patch("/:id/status", authorize("librarian"), validate(bookStatusSchema), updateBookStatus);
 router.post("/import", authorize("librarian"), spreadsheetUpload, importBooks);
 
 // Multer (upload.single) must run before validate() so req.body is populated from the
