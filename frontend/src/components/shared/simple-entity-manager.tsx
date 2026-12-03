@@ -28,26 +28,25 @@ import { ActionResult } from "@/types/api";
 export interface SimpleEntity {
   id: number;
   name: string;
-  [key: string]: unknown;
 }
 
-interface SimpleEntityManagerProps<T extends SimpleEntity> {
+interface SimpleEntityManagerProps<T extends SimpleEntity, TInput extends { name: string }> {
   entities: T[];
   entityLabel: string;
   secondaryField: { key: string; label: string; textArea?: boolean };
-  createAction: (input: { name: string; [key: string]: string | undefined }) => Promise<ActionResult<T>>;
-  updateAction: (id: number, input: { name: string; [key: string]: string | undefined }) => Promise<ActionResult<T>>;
+  createAction: (input: TInput) => Promise<ActionResult<T>>;
+  updateAction: (id: number, input: TInput) => Promise<ActionResult<T>>;
   deleteAction: (id: number) => Promise<ActionResult<null>>;
 }
 
-export function SimpleEntityManager<T extends SimpleEntity>({
+export function SimpleEntityManager<T extends SimpleEntity, TInput extends { name: string }>({
   entities,
   entityLabel,
   secondaryField,
   createAction,
   updateAction,
   deleteAction,
-}: SimpleEntityManagerProps<T>) {
+}: SimpleEntityManagerProps<T, TInput>) {
   const router = useRouter();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<T | null>(null);
@@ -64,7 +63,7 @@ export function SimpleEntityManager<T extends SimpleEntity>({
 
   const openEdit = (entity: T) => {
     setEditing(entity);
-    setForm({ name: entity.name, secondary: (entity[secondaryField.key] as string) ?? "" });
+    setForm({ name: entity.name, secondary: ((entity as Record<string, unknown>)[secondaryField.key] as string) ?? "" });
     setDialogOpen(true);
   };
 
@@ -75,7 +74,7 @@ export function SimpleEntityManager<T extends SimpleEntity>({
     }
     setSaving(true);
     try {
-      const payload = { name: form.name.trim(), [secondaryField.key]: form.secondary.trim() || undefined };
+      const payload = { name: form.name.trim(), [secondaryField.key]: form.secondary.trim() || undefined } as TInput;
       const result = editing ? await updateAction(editing.id, payload) : await createAction(payload);
 
       if (result.success) {
@@ -141,7 +140,7 @@ export function SimpleEntityManager<T extends SimpleEntity>({
                 <TableRow key={entity.id}>
                   <TableCell className="font-medium">{entity.name}</TableCell>
                   <TableCell className="max-w-md truncate text-muted-foreground">
-                    {(entity[secondaryField.key] as string) || "-"}
+                    {String((entity as unknown as Record<string, unknown>)[secondaryField.key] || "-")}
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
