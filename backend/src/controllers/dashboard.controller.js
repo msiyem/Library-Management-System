@@ -42,7 +42,7 @@ async function librarianDashboard(req, res, next) {
         returnedToday: returnedTodayAgg.returnedToday,
         pendingRequests: pendingRequestsAgg.pendingRequests,
         overdueBooks: overdueAgg.overdueBooks,
-        borrowingPeriodDays: settings.borrowingPeriodDays,
+        borrowingPeriodDays: settings?.borrowingPeriodDays ?? 15,
       },
       "Librarian dashboard fetched successfully",
     );
