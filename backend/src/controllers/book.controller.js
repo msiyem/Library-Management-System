@@ -1,10 +1,9 @@
 const pool = require("../config/db");
-const fs = require("fs");
 const path = require("path");
 const ApiError = require("../utils/ApiError");
 const { sendResponse } = require("../utils/ApiResponse");
 const { getPagination, buildMeta } = require("../utils/pagination");
-const { coverImagePath } = require("../middlewares/upload.middleware");
+const { uploadCover, deleteCover } = require("../utils/cloudinary");
 const XLSX = require("xlsx");
 const { createHash } = require("crypto");
 const { insertBookCopies, syncBookInventory } = require("../utils/book-copy-inventory");
@@ -63,6 +62,7 @@ async function createBook(req, res, next) {
   let connection;
   let identityLockName;
   let identityLockAcquired = false;
+  let uploadedCover;
   try {
     const {
       isbn,
@@ -79,8 +79,6 @@ async function createBook(req, res, next) {
       volume, publication_place, publication_year, binding, pages, price,
       bill_details, source, call_number, remark,
     } = req.body;
-
-    const coverImage = req.file ? coverImagePath(req.file.filename) : null;
 
     connection = await pool.getConnection();
     await connection.beginTransaction();
@@ -101,9 +99,11 @@ async function createBook(req, res, next) {
       await syncBookInventory(connection, existingBook.id);
       const [rows] = await connection.query(`SELECT ${BOOK_SELECT} ${BOOK_JOINS} WHERE b.id = ?`, [existingBook.id]);
       await connection.commit();
-      if (req.file?.path) fs.unlink(req.file.path, () => {});
       return sendResponse(res, 200, rows[0], "Matching book found. Copies were added to the existing record.");
     }
+
+    uploadedCover = req.file ? await uploadCover(req.file) : null;
+    const coverImage = uploadedCover?.url || null;
 
     const [result] = await connection.query(
       `INSERT INTO books
@@ -147,6 +147,7 @@ async function createBook(req, res, next) {
     if (connection) {
       try { await connection.rollback(); } catch {}
     }
+    if (uploadedCover) deleteCover(uploadedCover.url).catch(() => {});
     next(error);
   } finally {
     if (connection) {
@@ -160,6 +161,7 @@ async function createBook(req, res, next) {
 
 async function updateBook(req, res, next) {
   const connection = await pool.getConnection();
+  let uploadedCover;
   try {
     const { id } = req.params;
     await connection.beginTransaction();
@@ -199,13 +201,9 @@ async function updateBook(req, res, next) {
     }
 
     if (req.file) {
-      // Remove the old cover file from disk if one existed, to avoid orphaned files piling up.
-      if (existing.cover_image) {
-        const oldPath = path.join(__dirname, "..", "..", existing.cover_image);
-        fs.unlink(oldPath, () => {});
-      }
+      uploadedCover = await uploadCover(req.file);
       fields.push("cover_image = ?");
-      values.push(coverImagePath(req.file.filename));
+      values.push(uploadedCover.url);
     }
 
     if (fields.length > 0) {
@@ -214,10 +212,12 @@ async function updateBook(req, res, next) {
     }
 
     await connection.commit();
+    if (req.file && existing.cover_image) deleteCover(existing.cover_image).catch(() => {});
     const [rows] = await pool.query(`SELECT ${BOOK_SELECT} ${BOOK_JOINS} WHERE b.id = ?`, [id]);
     sendResponse(res, 200, rows[0], "Book updated successfully");
   } catch (error) {
     try { await connection.rollback(); } catch (_) { /* transaction may not have started */ }
+    if (uploadedCover) deleteCover(uploadedCover.url).catch(() => {});
     next(error);
   } finally {
     connection.release();
@@ -264,10 +264,7 @@ async function deleteBook(req, res, next) {
     await connection.query(`DELETE FROM books WHERE id = ?`, [id]);
     await connection.commit();
 
-    if (bookRows[0].cover_image) {
-      const oldPath = path.join(__dirname, "..", "..", bookRows[0].cover_image);
-      fs.unlink(oldPath, () => {});
-    }
+    if (bookRows[0].cover_image) deleteCover(bookRows[0].cover_image).catch(() => {});
 
     sendResponse(res, 200, null, "Book and its physical copies were permanently deleted.");
   } catch (error) {

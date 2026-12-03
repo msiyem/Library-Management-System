@@ -12,12 +12,14 @@ import {
   updateBookCopyAction,
   deleteBookCopyAction,
   assignAllAccessionsAction,
+  addBookCopiesAction,
   updateBookDetailsAction,
   type BookCopyResponse,
 } from "@/app/librarian/books/actions";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -62,6 +64,11 @@ function parseAccession(value: string) {
     ? { prefix: match[1], digits: match[2], number: Number(match[2]) }
     : null;
 }
+type NewCopyDraft = { accessionNumber: string; shelfNumber: string; acquisitionDate: string; remarks: string };
+function localToday() {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
 
 export function BookDetailsPanel({
   book,
@@ -89,6 +96,8 @@ export function BookDetailsPanel({
   );
   const [deletingCopy, setDeletingCopy] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [addCopiesOpen, setAddCopiesOpen] = useState(false);
+  const [newCopies, setNewCopies] = useState<NewCopyDraft[]>([]);
   const [startAccession, setStartAccession] = useState("");
   const [endAccession, setEndAccession] = useState("");
   const [editingBook, setEditingBook] = useState(false);
@@ -237,6 +246,30 @@ export function BookDetailsPanel({
     setBulkOpen(false);
     setStartAccession("");
     setEndAccession("");
+    router.refresh();
+  };
+  const openAddCopies = () => {
+    setNewCopies([{ accessionNumber: "", shelfNumber: "", acquisitionDate: localToday(), remarks: "" }]);
+    setAddCopiesOpen(true);
+  };
+  const addCopies = async () => {
+    if (newCopies.length < 1 || newCopies.length > 500) return toast.error("Add between 1 and 500 copies.");
+    const copies = newCopies.map((copy) => ({ ...copy, accessionNumber: copy.accessionNumber.trim(), shelfNumber: copy.shelfNumber.trim(), remarks: copy.remarks.trim() }));
+    const invalidIndex = copies.findIndex((copy) => !ACCESSION_PATTERN.test(copy.accessionNumber));
+    if (invalidIndex >= 0) return toast.error(`Enter a valid accession number for copy ${invalidIndex + 1}.`);
+    const seen = new Set<string>();
+    for (const copy of copies) {
+      const normalized = copy.accessionNumber.toLowerCase();
+      if (seen.has(normalized)) return toast.error(`Accession number ${copy.accessionNumber} is repeated.`);
+      seen.add(normalized);
+    }
+    setSaving(true);
+    const result = await addBookCopiesAction(book.id, copies);
+    setSaving(false);
+    if (!result.success) return toast.error(result.message || "Could not add physical copies.");
+    toast.success(`${copies.length} physical ${copies.length === 1 ? "copy" : "copies"} added.`);
+    setAddCopiesOpen(false);
+    setNewCopies([]);
     router.refresh();
   };
 
@@ -493,11 +526,10 @@ export function BookDetailsPanel({
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold">Physical copies</h2>
-          {role === "librarian" && unassignedCopies.length > 0 && (
-            <Button variant="outline" onClick={() => setBulkOpen(true)}>
-              Add Acc No to All
-            </Button>
-          )}
+          {role === "librarian" && <div className="flex flex-wrap gap-2">
+            <Button onClick={openAddCopies}>Add copy</Button>
+            {unassignedCopies.length > 0 && <Button variant="outline" onClick={() => setBulkOpen(true)}>Add Acc No to All</Button>}
+          </div>}
         </div>
         {role === "student" && (
           <div className="flex flex-wrap items-center gap-3">
@@ -615,6 +647,26 @@ export function BookDetailsPanel({
         </div>
         {role === "librarian" && (
           <>
+            <Dialog open={addCopiesOpen} onOpenChange={setAddCopiesOpen}>
+              <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+                <div className="flex items-center justify-between gap-3 pr-8">
+                  <DialogHeader><DialogTitle>Physical copies and accession numbers</DialogTitle></DialogHeader>
+                  <Button type="button" variant="outline" onClick={() => setNewCopies((rows) => [...rows, { accessionNumber: "", shelfNumber: "", acquisitionDate: localToday(), remarks: "" }])}>Add copy</Button>
+                </div>
+                <DialogDescription>Add one or more physical copies. Each copy needs a unique accession number; acquisition dates default to today and can be changed.</DialogDescription>
+                <div className="space-y-3">
+                  {newCopies.map((copy, index) => (
+                    <div key={index} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_1fr_1.15fr_auto]">
+                      <label className="space-y-1 text-sm">Accession No. {index + 1} <span className="text-destructive">*</span><input className="h-10 w-full rounded-md border bg-background px-3" value={copy.accessionNumber} onChange={(event) => setNewCopies((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, accessionNumber: event.target.value } : row))} placeholder="Enter text here" maxLength={30} /></label>
+                      <label className="space-y-1 text-sm">Shelf<input className="h-10 w-full rounded-md border bg-background px-3" value={copy.shelfNumber} onChange={(event) => setNewCopies((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, shelfNumber: event.target.value } : row))} placeholder="Enter text here" maxLength={50} /></label>
+                      <label className="space-y-1 text-sm">Acquisition date<input className="h-10 w-full rounded-md border bg-background px-3" type="date" value={copy.acquisitionDate} onChange={(event) => setNewCopies((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, acquisitionDate: event.target.value } : row))} /></label>
+                      <Button type="button" variant="ghost" disabled={newCopies.length === 1} onClick={() => setNewCopies((rows) => rows.filter((_, rowIndex) => rowIndex !== index))}>Remove</Button>
+                    </div>
+                  ))}
+                </div>
+                <DialogFooter><Button variant="outline" onClick={() => setAddCopiesOpen(false)}>Cancel</Button><Button disabled={saving || newCopies.some((copy) => !copy.accessionNumber.trim())} onClick={() => void addCopies()}>Add {newCopies.length} {newCopies.length === 1 ? "copy" : "copies"}</Button></DialogFooter>
+              </DialogContent>
+            </Dialog>
             <Dialog
               open={!!copyTarget}
               onOpenChange={(open) => {
@@ -628,12 +680,12 @@ export function BookDetailsPanel({
                 <DialogHeader>
                   <DialogTitle>{copyTarget?.accessionNumber ? "Edit Accession Number" : "Add Accession Number"}</DialogTitle>
                 </DialogHeader>
-                <p className="text-sm text-muted-foreground">
+                <DialogDescription>
                   Update existing physical copy ID{" "}
                   {copyTarget?.id} on shelf{" "}
                   {copyTarget?.shelfNumber || "not specified"}. This does not
                   create a copy or change its loan history.
-                </p>
+                </DialogDescription>
                 <input
                   className="h-10 w-full rounded-md border bg-background px-3"
                   value={accession}
@@ -675,12 +727,12 @@ export function BookDetailsPanel({
                 <DialogHeader>
                   <DialogTitle>Add Acc No to All</DialogTitle>
                 </DialogHeader>
-                <p className="text-sm text-muted-foreground">
+                <DialogDescription>
                   There are {unassignedCopies.length} unassigned copies. The
                   sequence includes the ending number plus one (ACC-0010 to
                   ACC-0014 generates ACC-0010 through ACC-0015). Numbers go to
                   copies in ID order; extra copies remain unassigned.
-                </p>
+                </DialogDescription>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="space-y-1 text-sm">
                     Starting Accession Number

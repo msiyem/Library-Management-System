@@ -19,7 +19,11 @@ src/
     migrate.js        creates the database (if needed) and runs schema.sql
     seed.js           creates one librarian + one student account from .env
   app.js / server.js
-uploads/covers/       uploaded book cover images, served at /uploads/covers/<file>
+Book cover images are uploaded to Cloudinary. Configure `CLOUDINARY_CLOUD_NAME`,
+`CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in the backend environment.
+`CLOUDINARY_FOLDER` optionally selects the Cloudinary folder (default: `library/covers`).
+MySQL TLS is disabled by default for local and development databases; set `DB_SSL=true`
+when the database requires TLS and presents a certificate trusted by Node.js.
 ```
 
 As requested, there is **no models or services folder** - every controller talks to MySQL

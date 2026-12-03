@@ -7,8 +7,8 @@ export const ROLE_HOME: Record<string, string> = {
   student: "/student",
 };
 
-/** BASE_URL includes the "/api/v1" suffix; static assets (uploaded book covers) are served
- *  from the backend's origin without that suffix, e.g. http://localhost:5000/uploads/covers/x.jpg */
+/** BASE_URL includes the "/api/v1" suffix. Relative asset paths resolve against the backend;
+ *  Cloudinary cover URLs are already absolute and pass through unchanged. */
 export const ASSET_ORIGIN = BASE_URL.replace(/\/api\/v1\/?$/, "");
 
 export function assetUrl(path?: string | null): string | undefined {

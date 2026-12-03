@@ -18,6 +18,7 @@ module.exports = {
     user: required("DB_USER", "root"),
     password: process.env.DB_PASSWORD ?? "",
     database: required("DB_NAME", "iict_library"),
+    ssl: process.env.DB_SSL === "true",
   },
 
   jwt: {
@@ -26,6 +27,13 @@ module.exports = {
   },
 
   bcryptSaltRounds: Number(process.env.BCRYPT_SALT_ROUNDS) || 10,
+
+  cloudinary: {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME,
+    apiKey: process.env.CLOUDINARY_API_KEY,
+    apiSecret: process.env.CLOUDINARY_API_SECRET,
+    folder: process.env.CLOUDINARY_FOLDER || "library/covers",
+  },
 
   corsOrigins: (process.env.CORS_ORIGINS || "http://localhost:3000")
     .split(",")
