@@ -13,6 +13,9 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 export const metadata: Metadata = {
   title: { default: APP_NAME, template: `%s | ${APP_NAME}` },
   description: "IICT Library Management System - search books, track borrowing, and manage the library.",
+  verification: {
+    google: "ON_ESrKs2193C4lSv2ZzibOWmFg3wXBdePPtHNNFjWY",
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
