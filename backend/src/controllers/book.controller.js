@@ -10,7 +10,7 @@ const { insertBookCopies, syncBookInventory } = require("../utils/book-copy-inve
 
 const BOOK_SELECT = `
   b.id, b.isbn, b.title, b.edition, b.language,
-  b.volume, b.publication_place AS publicationPlace, b.publication_year AS publicationYear,
+  b.volume, b.series, b.publication_place AS publicationPlace, b.publication_year AS publicationYear,
   b.binding, b.pages, b.price, b.bill_details AS billDetails, b.source,
   b.call_number AS callNumber, b.remark,
   b.shelf_number AS shelfNumber,
@@ -76,7 +76,7 @@ async function createBook(req, res, next) {
       shelf_number,
       copies,
       description,
-      volume, publication_place, publication_year, binding, pages, price,
+      volume, series, publication_place, publication_year, binding, pages, price,
       bill_details, source, call_number, remark,
     } = req.body;
 
@@ -94,7 +94,7 @@ async function createBook(req, res, next) {
 
     const existingBook = await findBookByIdentity(connection, { title, authorName, edition, isbn });
     if (existingBook) {
-      await connection.query("UPDATE books SET author_id = COALESCE(author_id, ?) WHERE id = ?", [resolvedAuthorId, existingBook.id]);
+      await connection.query("UPDATE books SET author_id = COALESCE(author_id, ?), series = COALESCE(series, ?) WHERE id = ?", [resolvedAuthorId, series || null, existingBook.id]);
       await insertBookCopies(connection, existingBook.id, copies);
       await syncBookInventory(connection, existingBook.id);
       const [rows] = await connection.query(`SELECT ${BOOK_SELECT} ${BOOK_JOINS} WHERE b.id = ?`, [existingBook.id]);
@@ -107,10 +107,10 @@ async function createBook(req, res, next) {
 
     const [result] = await connection.query(
       `INSERT INTO books
-        (isbn, title, author_id, publisher_id, category_id, edition, volume, language,
+        (isbn, title, author_id, publisher_id, category_id, edition, volume, series, language,
          publication_place, publication_year, binding, pages, price, bill_details, source,
          call_number, remark, shelf_number, total_copies, available_copies, description, cover_image)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         isbn || null,
         title,
@@ -119,6 +119,7 @@ async function createBook(req, res, next) {
         category_id || null,
         edition || null,
         volume || null,
+        series || null,
         language || "English",
         publication_place || null,
         publication_year || null,
@@ -182,6 +183,7 @@ async function updateBook(req, res, next) {
       shelf_number: "shelf_number",
       description: "description",
       volume: "volume",
+      series: "series",
       publication_place: "publication_place",
       publication_year: "publication_year",
       binding: "binding",
@@ -379,7 +381,7 @@ const IMPORT_FIELDS = {
   isbn: ["isbn"], title: ["title"], author_id: ["author_id", "authorid"], author: ["author", "author_name", "authorname", "author_editor"],
   publisher_id: ["publisher_id", "publisherid"], publisher: ["publisher", "publisher_name", "publishername"],
   category_id: ["category_id", "categoryid"], category: ["category", "category_name", "categoryname"],
-  edition: ["edition"], volume: ["volume", "vol"], language: ["language"], publication_place: ["publication_place", "publicationplace"],
+  edition: ["edition"], volume: ["volume", "vol"], series: ["series", "book_series"], language: ["language"], publication_place: ["publication_place", "publicationplace"],
   publication_year: ["publication_year", "publicationyear", "pub_year"], binding: ["binding", "biending"], pages: ["pages"], price: ["price"],
   bill_details: ["bill_details", "billdetails"], source: ["source"], call_number: ["call_number", "callnumber"],
   acc_no: ["acc_no", "accno", "accession_no", "accession_number", "accessionnumber"], total_copies: ["total_copies", "totalcopies"],
@@ -496,9 +498,9 @@ async function importBooks(req, res, next) {
           copiesWithoutAccession += copyRows.filter((copy) => !copy.accessionNumber).length;
         } else {
           await connection.query(
-            `INSERT INTO books (isbn,title,author_id,publisher_id,category_id,edition,volume,language,publication_place,publication_year,binding,pages,price,bill_details,source,call_number,remark,total_copies,available_copies,description)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-            [isbn,row.title,authorId,publisherId,categoryId,edition,row.volume||null,row.language||"English",row.publication_place||null,year,row.binding||null,row.pages||null,price,row.bill_details||null,row.source||null,row.call_number||null,row.remark||null,0,0,row.description||null],
+            `INSERT INTO books (isbn,title,author_id,publisher_id,category_id,edition,volume,series,language,publication_place,publication_year,binding,pages,price,bill_details,source,call_number,remark,total_copies,available_copies,description)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            [isbn,row.title,authorId,publisherId,categoryId,edition,row.volume||null,row.series||null,row.language||"English",row.publication_place||null,year,row.binding||null,row.pages||null,price,row.bill_details||null,row.source||null,row.call_number||null,row.remark||null,0,0,row.description||null],
           );
           const [[createdBook]] = await connection.query("SELECT LAST_INSERT_ID() AS id");
           const copyRows = type2 ? Array.from({ length: copies }, (_, index) => ({ accessionNumber: index === 0 ? row.acc_no || null : null, shelfNumber: row.shelf_number, status: index < availableCopies ? (row.status || "available").toLowerCase() : "borrowed" })) : [{ accessionNumber: row.acc_no || null, shelfNumber: row.shelf_number, acquisitionDate: row.acquisition_date, status: (row.status || "available").toLowerCase() }];

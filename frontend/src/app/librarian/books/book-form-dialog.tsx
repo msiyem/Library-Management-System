@@ -48,6 +48,7 @@ interface FormState {
 
   edition: string;
   volume: string;
+  series: string;
   language: string;
 
   publicationPlace: string;
@@ -81,6 +82,7 @@ const emptyForm: FormState = {
 
   edition: "",
   volume: "",
+  series: "",
   language: "English",
 
   publicationPlace: "",
@@ -98,6 +100,9 @@ const emptyForm: FormState = {
   totalCopies: "1",
   description: "",
 };
+
+const ADD_BOOK_DRAFT_KEY = "library:add-book-draft:v1";
+const emptyCopyRows = () => [{ accessionNumber: "", shelfNumber: "", acquisitionDate: "" }];
 
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                    */
@@ -127,6 +132,7 @@ function getInitialForm(
 
   const bookData = book as BookResponse & {
     volume?: string | number | null;
+    series?: string | null;
     publicationPlace?: string | null;
     publicationYear?: string | number | null;
     binding?: string | null;
@@ -157,6 +163,7 @@ function getInitialForm(
       bookData.volume !== null && bookData.volume !== undefined
         ? String(bookData.volume)
         : "",
+    series: bookData.series ?? "",
 
     language: book.language ?? "English",
 
@@ -317,7 +324,8 @@ export function BookFormDialog({
 
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
-  const [copyRows, setCopyRows] = useState([{ accessionNumber: "", shelfNumber: "", acquisitionDate: "" }]);
+  const [copyRows, setCopyRows] = useState(emptyCopyRows);
+  const [draftReady, setDraftReady] = useState(false);
 
   const isEditing = !!book;
 
@@ -329,17 +337,49 @@ export function BookFormDialog({
 
   useEffect(() => {
     if (open) {
-      setForm(
-        getInitialForm(
-          book,
-          categories,
-          publishers,
-          authors,
-        ),
-      );
-
       setCoverFile(null);
-      setCopyRows([{ accessionNumber: "", shelfNumber: "", acquisitionDate: "" }]);
+      if (book) {
+        setForm(getInitialForm(book, categories, publishers, authors));
+        setCopyRows(emptyCopyRows());
+        setDraftReady(false);
+        return;
+      }
+
+      let savedDraft: { form?: Partial<FormState>; copyRows?: unknown } = {};
+      try {
+        const serializedDraft = window.localStorage.getItem(ADD_BOOK_DRAFT_KEY);
+        if (serializedDraft) {
+          const parsedDraft = JSON.parse(serializedDraft);
+          if (parsedDraft && typeof parsedDraft === "object") savedDraft = parsedDraft;
+        }
+      } catch {
+        try { window.localStorage.removeItem(ADD_BOOK_DRAFT_KEY); } catch {}
+      }
+
+      const savedForm = savedDraft.form && typeof savedDraft.form === "object" ? savedDraft.form : {};
+      const restoredForm = Object.fromEntries(
+        Object.entries(emptyForm).map(([key, defaultValue]) => [
+          key,
+          typeof savedForm[key as keyof FormState] === "string"
+            ? savedForm[key as keyof FormState]
+            : defaultValue,
+        ]),
+      ) as FormState;
+      const restoredCopies = Array.isArray(savedDraft.copyRows)
+        ? savedDraft.copyRows
+            .filter((row): row is Record<string, unknown> => !!row && typeof row === "object")
+            .map((row) => ({
+              accessionNumber: typeof row.accessionNumber === "string" ? row.accessionNumber : "",
+              shelfNumber: typeof row.shelfNumber === "string" ? row.shelfNumber : "",
+              acquisitionDate: typeof row.acquisitionDate === "string" ? row.acquisitionDate : "",
+            }))
+        : [];
+
+      setForm(restoredForm);
+      setCopyRows(restoredCopies.length ? restoredCopies : emptyCopyRows());
+      setDraftReady(true);
+    } else {
+      setDraftReady(false);
     }
   }, [
     open,
@@ -348,6 +388,15 @@ export function BookFormDialog({
     publishers,
     authors,
   ]);
+
+  useEffect(() => {
+    if (!open || isEditing || !draftReady) return;
+    try {
+      window.localStorage.setItem(ADD_BOOK_DRAFT_KEY, JSON.stringify({ form, copyRows }));
+    } catch {
+      // Keep the form usable if browser storage is unavailable or full.
+    }
+  }, [open, isEditing, draftReady, form, copyRows]);
 
   /* ------------------------------------------------------------------------ */
   /* Search options                                                           */
@@ -461,6 +510,10 @@ export function BookFormDialog({
         );
       }
 
+      if (form.series.trim()) {
+        formData.append("series", form.series.trim());
+      }
+
       if (form.language.trim()) {
         formData.append(
           "language",
@@ -563,6 +616,12 @@ export function BookFormDialog({
         : await createBookAction(formData);
 
       if (result.success) {
+        if (!isEditing) {
+          try { window.localStorage.removeItem(ADD_BOOK_DRAFT_KEY); } catch {}
+          setDraftReady(false);
+          setForm({ ...emptyForm });
+          setCopyRows(emptyCopyRows());
+        }
         toast.success(
           isEditing ? "Book updated successfully." : result.message || "Book created successfully.",
         );
@@ -774,13 +833,15 @@ export function BookFormDialog({
             </div>
 
             {/* ============================================================ */}
-            {/* EDITION / VOLUME / LANGUAGE                                   */}
+            {/* EDITION / VOLUME / SERIES / LANGUAGE                          */}
             {/* ============================================================ */}
 
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <TextInput
                 id="edition"
                 label="Edition"
+                type="number"
+                integerOnly
                 value={form.edition}
                 onChange={(value) =>
                   updateField(
@@ -800,6 +861,13 @@ export function BookFormDialog({
                     value,
                   )
                 }
+              />
+
+              <TextInput
+                id="series"
+                label="Series (Optional)"
+                value={form.series}
+                onChange={(value) => updateField("series", value)}
               />
 
               <TextInput
@@ -1002,12 +1070,16 @@ export function BookFormDialog({
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 className="hidden"
-                onChange={(event) =>
-                  setCoverFile(
-                    event.target.files?.[0] ??
-                      null,
-                  )
-                }
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null;
+                  if (file && file.size > 15 * 1024 * 1024) {
+                    toast.error("Cover image must be 15 MB or smaller.");
+                    event.target.value = "";
+                    setCoverFile(null);
+                    return;
+                  }
+                  setCoverFile(file);
+                }}
               />
             </div>
           </div>

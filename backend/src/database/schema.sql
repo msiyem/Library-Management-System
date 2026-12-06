@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS books (
   category_id INT,
   edition INT UNSIGNED,
   volume VARCHAR(50),
+  series VARCHAR(255),
   language VARCHAR(50) DEFAULT 'English',
   publication_place VARCHAR(150),
   publication_year SMALLINT,

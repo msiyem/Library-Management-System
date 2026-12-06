@@ -18,6 +18,7 @@ interface TextInputProps {
   helperText?: string;
   disabled?: boolean;
   required?: boolean;
+  integerOnly?: boolean;
 }
 
 export default function TextInput({
@@ -25,6 +26,7 @@ export default function TextInput({
   label,
   value,
   required = false,
+  integerOnly = false,
   onChange,
   placeholder = "Enter text here",
   type = "text",
@@ -72,6 +74,11 @@ export default function TextInput({
          onChange={(e) => {
     let val = e.target.value;
 
+    if (integerOnly) {
+      onChange(val.replace(/\D/g, ""));
+      return;
+    }
+
     if (type === "number") {
       // allow digits and dot
       val = val.replace(/[^0-9.]/g, "");
@@ -86,11 +93,11 @@ export default function TextInput({
     }
     onChange(val);
   }}
-          inputMode={type == "number" ? "decimal" : undefined}
+          inputMode={integerOnly ? "numeric" : type == "number" ? "decimal" : undefined}
           onKeyDown={(e) => {
             if (
-              type === "number" &&
-              !/[0-9.]/.test(e.key) &&
+              (type === "number" || integerOnly) &&
+              !(integerOnly ? /[0-9]/ : /[0-9.]/).test(e.key) &&
               ![
                 "Backspace",
                 "Delete",
@@ -103,7 +110,7 @@ export default function TextInput({
             }
 
             // prevent second dot
-            if (type === "number" && e.key === "." && value.includes(".")) {
+            if (!integerOnly && type === "number" && e.key === "." && value.includes(".")) {
               e.preventDefault();
             }
           }}

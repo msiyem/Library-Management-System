@@ -22,8 +22,11 @@ src/
 Book cover images are uploaded to Cloudinary. Configure `CLOUDINARY_CLOUD_NAME`,
 `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in the backend environment.
 `CLOUDINARY_FOLDER` optionally selects the Cloudinary folder (default: `library/covers`).
-MySQL TLS is disabled by default for local and development databases; set `DB_SSL=true`
-when the database requires TLS and presents a certificate trusted by Node.js.
+MySQL TLS is controlled by `DB_SSL`. Set `DB_SSL=false` for a local MySQL server that does
+not support TLS. For TiDB Cloud or another TLS-required database, set `DB_SSL=true` in the
+backend environment both locally and in the deployment platform's environment variables.
+The connection requires TLS 1.2 or newer and verifies certificates using Node.js's trusted
+certificate authorities.
 ```
 
 As requested, there is **no models or services folder** - every controller talks to MySQL

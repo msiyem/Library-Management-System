@@ -4,6 +4,7 @@ export interface BookResponse {
   title: string;
   edition?: string | null;
   volume?: string | null;
+  series?: string | null;
   language?: string | null;
   publicationPlace?: string | null;
   publicationYear?: number | null;

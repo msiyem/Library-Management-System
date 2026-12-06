@@ -16,6 +16,7 @@ const optionalEdition = z.preprocess(
 
 const bookFields = {
   volume: optionalText,
+  series: z.string().max(255).optional(),
   publication_place: optionalText,
   publication_year: optionalYear,
   binding: optionalText,

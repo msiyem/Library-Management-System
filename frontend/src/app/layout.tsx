@@ -16,6 +16,9 @@ export const metadata: Metadata = {
   verification: {
     google: "ON_ESrKs2193C4lSv2ZzibOWmFg3wXBdePPtHNNFjWY",
   },
+  icons: {
+    icon: "/iict-library.png",
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
