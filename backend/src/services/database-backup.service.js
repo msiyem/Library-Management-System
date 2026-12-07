@@ -26,7 +26,6 @@ function buildDumpArgs(database) {
     "--host", env.db.host,
     "--port", String(env.db.port),
     "--user", env.db.user,
-    "--single-transaction",
     "--routines",
     "--events",
     "--triggers",
@@ -34,6 +33,10 @@ function buildDumpArgs(database) {
     "--default-character-set=utf8mb4",
     ...(env.db.ssl ? ["--ssl-mode=REQUIRED"] : []),
     "--databases", database,
+    // TiDB Cloud Serverless supports SAVEPOINT, but the bundled mysqldump's
+    // --single-transaction dump flow can lose its internal savepoint. TiDB
+    // table locks are disabled by default, so avoid both transaction and locks.
+    "--skip-lock-tables",
   ];
 }
 
