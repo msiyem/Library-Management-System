@@ -261,22 +261,6 @@ async function migrate() {
     ) ENGINE=InnoDB`);
     await connection.query("INSERT IGNORE INTO library_settings (id, borrowing_period_days) VALUES (1, 15)");
 
-    await connection.query(`CREATE TABLE IF NOT EXISTS database_backups (
-      id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-      filename VARCHAR(255) NULL UNIQUE,
-      database_name VARCHAR(128) NOT NULL,
-      file_size BIGINT UNSIGNED NOT NULL DEFAULT 0,
-      status ENUM('running', 'success', 'failed', 'deleting') NOT NULL DEFAULT 'running',
-      failure_message VARCHAR(500) NULL,
-      active_downloads INT UNSIGNED NOT NULL DEFAULT 0,
-      created_by INT NULL,
-      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      finished_at DATETIME NULL,
-      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
-      INDEX idx_database_backups_created (created_at),
-      INDEX idx_database_backups_status (status)
-    ) ENGINE=InnoDB`);
-
     await connection.query("ALTER TABLE borrow_requests MODIFY COLUMN status ENUM('pending', 'accepted', 'rejected', 'cancelled') NOT NULL DEFAULT 'pending'");
 
     // Replace destructive/relationship-erasing FK actions in older installations.

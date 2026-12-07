@@ -96,6 +96,31 @@ npm run migrate
 
 It creates the configured database if needed, applies `schema.sql`, and contains compatibility steps for earlier schema versions, including physical-copy/accession data and book/student metadata. It can alter existing data; back up an existing database before running it. The SQL files under `src/database/migrations/` are historical, individually named migrations and are not run by a separate migration framework; `npm run migrate` is the current entry point.
 
+## Librarian database backups
+
+The librarian Database Backup page generates a compressed export of the configured MySQL database and downloads it directly to the librarian's computer. The backend writes to a unique temporary directory under the operating system's temp folder and deletes that directory when the response finishes or disconnects. No backup history is kept on the server, and there is no restore endpoint or external storage integration. Existing `database_backups` metadata tables from earlier deployments are left untouched but are no longer used.
+
+The authenticated endpoint is `POST /api/v1/database-backups`; it is restricted to librarians. The frontend's same-origin route forwards the existing HttpOnly authentication cookie to this backend endpoint. The response is `application/gzip` with a generated `.sql.gz` attachment filename.
+
+`MYSQLDUMP_PATH` is an optional executable override. Locally, set it to the executable's full path if `mysqldump` is not on PATH, for example `C:\xampp\mysql\bin\mysqldump.exe`. On Render Native Node.js, the build provisions a pinned MySQL Linux x64 client into `vendor/mysql-client`; leave the override unset. `DATABASE_BACKUP_TIMEOUT_MS` defaults to 900000 (15 minutes).
+
+### Render deployment
+
+Keep the existing Render **Web Service** on the **Native Node.js** runtime with Root Directory `backend`. No Docker runtime, external storage, persistent disk, or runtime package installation is used. The build downloads the pinned official MySQL 8.0.46 Linux x86_64 minimal archive, verifies its published MD5 checksum, extracts `mysqldump` plus the archive's client libraries, then runs `mysqldump --version` before placing these files in the backend deploy artifact. The deployment start check executes the artifact's client in the actual runtime and fails service startup with a clear error if it cannot load or run.
+
+Set these Render commands:
+
+```text
+Build Command: npm ci && npm run provision:mysqldump
+Start Command: npm run verify:backup-runtime && npm start
+```
+
+Render environment variables are the same backend settings used by the existing service: `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL`, `JWT_SECRET`, `CORS_ORIGINS`, and optional `DATABASE_BACKUP_TIMEOUT_MS` (default 900000). Do not set `MYSQLDUMP_PATH` on Render unless deliberately overriding the bundled client. Keep secrets in Render's environment settings. Locally, Windows keeps using `MYSQLDUMP_PATH`/PATH and the existing XAMPP/standalone path candidates; the Linux bundle step skips non-Linux build hosts.
+
+The build script is pinned to MySQL 8.0.46's official Linux x86_64 minimal archive and verifies its published checksum before extraction. It bundles the MySQL-provided client libraries, while relying on the compatible Linux system C runtime. The runtime verification command confirms all runtime shared-library dependencies can load on Render. If this service is moved to another Native runtime architecture or OS, provisioning fails clearly until a matching pinned bundle is configured.
+
+No backup files persist on Render: each export is written to a unique OS temporary directory and removed after the response completes or disconnects. Render Native runtimes use Debian 12, but `mysqldump` is not in Render's documented guaranteed tool list, so the service bundles it rather than depending on runtime PATH or build-only package installations. See [Render Native Runtimes](https://render.com/docs/native-runtimes) and [Render deploy troubleshooting](https://render.com/docs/troubleshooting-deploys).
+
 To create demo accounts, set `SEED_ENABLED=true` and set the `SEED_*` values to non-default credentials, then run:
 
 ```bash
@@ -116,6 +141,8 @@ The server checks its MySQL connection before listening. The default local API b
 |---|---|
 | `npm start` | Start server with Node.js |
 | `npm run dev` | Start with nodemon |
+| `npm run provision:mysqldump` | Provision checksum-verified Linux x64 client during Render build (skips Windows) |
+| `npm run verify:backup-runtime` | Confirm the selected dump executable runs and its shared libraries load |
 | `npm run migrate` | Create/update schema |
 | `npm run seed` | Run configured account seeding |
 | `npm test` | Run Node's built-in test runner |

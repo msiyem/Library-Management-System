@@ -1,48 +1,59 @@
+const fs = require("fs");
+const { pipeline } = require("stream");
 const ApiError = require("../utils/ApiError");
-const { sendResponse } = require("../utils/ApiResponse");
 const backupService = require("../services/database-backup.service");
 
-async function listDatabaseBackups(req, res, next) {
-  try {
-    sendResponse(res, 200, await backupService.listBackups(), "Database backup history fetched successfully.");
-  } catch (error) { next(error); }
-}
-
 async function createDatabaseBackup(req, res, next) {
-  try {
-    const backup = await backupService.createBackup(req.user.id);
-    sendResponse(res, 201, backup, "Database backup completed successfully.");
-  } catch (error) { next(error); }
-}
+  const abortController = new AbortController();
+  let backup;
+  let responseClosed = false;
+  let cleanupStarted = false;
 
-async function downloadDatabaseBackup(req, res, next) {
-  let download;
-  let released = false;
-  const releaseDownload = async () => {
-    if (!download || released) return;
-    released = true;
-    try { await backupService.endDownload(Number(req.params.id)); }
-    catch (error) { console.error("Could not release database backup download lock:", error.message); }
+  const cleanup = async () => {
+    if (!backup || cleanupStarted) return;
+    cleanupStarted = true;
+    try { await backupService.cleanupTemporaryBackup(backup); }
+    catch (error) { console.error("Could not remove temporary database backup:", error.message); }
   };
+
+  res.once("close", () => {
+    if (!res.writableEnded) {
+      responseClosed = true;
+      abortController.abort();
+      void cleanup();
+    }
+  });
+
   try {
-    download = await backupService.beginDownload(Number(req.params.id));
-    res.once("finish", releaseDownload);
-    res.once("close", releaseDownload);
-    res.download(download.filePath, download.filename, (error) => {
-      if (error) {
-        void releaseDownload();
-        if (res.headersSent) res.destroy(error);
-        else next(ApiError.internal("Could not download this backup file."));
-      }
+    backup = await backupService.createTemporaryBackup(abortController.signal);
+    if (responseClosed || res.destroyed) {
+      await cleanup();
+      return;
+    }
+
+    res.status(200);
+    res.set({
+      "Content-Type": "application/gzip",
+      "Content-Disposition": `attachment; filename="${backup.filename}"`,
+      "Content-Length": String(backup.fileSize),
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
     });
-  } catch (error) { next(error); }
+
+    const fileStream = fs.createReadStream(backup.filePath);
+    pipeline(fileStream, res, (error) => {
+      void cleanup();
+      if (!error) return;
+      if (res.headersSent) {
+        if (!res.destroyed) res.destroy(error);
+        return;
+      }
+      next(ApiError.internal("Could not stream the generated database backup."));
+    });
+  } catch (error) {
+    await cleanup();
+    if (!responseClosed && !res.destroyed) next(error);
+  }
 }
 
-async function deleteDatabaseBackup(req, res, next) {
-  try {
-    await backupService.deleteBackup(Number(req.params.id));
-    sendResponse(res, 200, null, "Database backup deleted successfully.");
-  } catch (error) { next(error); }
-}
-
-module.exports = { listDatabaseBackups, createDatabaseBackup, downloadDatabaseBackup, deleteDatabaseBackup };
+module.exports = { createDatabaseBackup };

@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
+    "provision:mysqldump": "node scripts/provision-mysqldump.js",
+    "verify:backup-runtime": "node scripts/verify-backup-runtime.js",
     "migrate": "node src/database/migrate.js",
     "seed": "node src/database/seed.js",
     "test": "node --test"

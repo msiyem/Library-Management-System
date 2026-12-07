@@ -3,5 +3,8 @@ node_modules/
 uploads/covers/*
 !uploads/covers/.gitkeep
 
+# Keep generated or legacy database exports private and out of version control.
 storage/database-backups/*
-!storage/database-backups/.gitkeep
+
+# Linux mysqldump is downloaded, checksum-verified, and bundled during Render builds.
+vendor/mysql-client/
