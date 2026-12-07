@@ -32,7 +32,7 @@ function buildDumpArgs(database) {
     "--triggers",
     "--hex-blob",
     "--default-character-set=utf8mb4",
-    ...(env.db.ssl ? ["--ssl"] : []),
+    ...(env.db.ssl ? ["--ssl-mode=REQUIRED"] : []),
     "--databases", database,
   ];
 }
