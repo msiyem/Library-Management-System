@@ -56,16 +56,21 @@ async function provision() {
     });
     if (digest !== OFFICIAL_MD5) throw new Error("Downloaded MySQL client checksum does not match the pinned official checksum.");
 
+    // Extract into a temporary directory instead of passing names from `tar -t`
+    // back as member arguments. GNU tar can reject those names when the archive
+    // stores directory entries differently (for example, with/without a trailing
+    // slash), even though the listed files are present.
     await fs.promises.mkdir(extractionDirectory, { recursive: true });
-    const { stdout: listing } = await run("tar", ["-tJf", archivePath]);
-    const members = listing.split(/\r?\n/).filter(Boolean);
-    const root = `mysql-${VERSION}-linux-glibc2.17-x86_64-minimal/`;
-    const selected = members.filter((member) => member.startsWith(root)
-      && (member === `${root}bin/mysqldump` || member.startsWith(`${root}lib/`)));
-    if (!selected.includes(`${root}bin/mysqldump`)) throw new Error("Pinned MySQL archive did not contain bin/mysqldump.");
+    await run("tar", ["-xJf", archivePath, "-C", extractionDirectory, "--strip-components=1"]);
 
-    await fs.promises.mkdir(stagedBundle, { recursive: true });
-    await run("tar", ["-xJf", archivePath, "-C", stagedBundle, "--strip-components=1", ...selected]);
+    const extractedExecutable = path.join(extractionDirectory, "bin", "mysqldump");
+    const extractedLibraries = path.join(extractionDirectory, "lib");
+    await fs.promises.access(extractedExecutable, fs.constants.F_OK);
+    await fs.promises.access(extractedLibraries, fs.constants.F_OK);
+
+    await fs.promises.mkdir(path.join(stagedBundle, "bin"), { recursive: true });
+    await fs.promises.copyFile(extractedExecutable, path.join(stagedBundle, "bin", "mysqldump"));
+    await fs.promises.rename(extractedLibraries, path.join(stagedBundle, "lib"));
     const executable = path.join(stagedBundle, "bin", "mysqldump");
     await fs.promises.access(executable, fs.constants.F_OK);
     await fs.promises.chmod(executable, 0o755);
