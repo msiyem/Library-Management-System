@@ -90,7 +90,7 @@ async function runDump(database, outputPath, signal) {
     child = spawn(executable, buildDumpArgs(database), {
       shell: false,
       windowsHide: true,
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
       env: childEnvironment(),
     });
   } catch (_) {
@@ -98,13 +98,23 @@ async function runDump(database, outputPath, signal) {
   }
 
   const processResult = new Promise((resolve, reject) => {
+    let stderr = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk) => {
+      // Keep diagnostic output bounded; mysqldump may emit a lot of warnings.
+      stderr = (stderr + chunk).slice(-4000);
+    });
     child.once("error", (error) => {
       if (error.code === "ENOENT") reject(new Error("mysqldump was not found. Install MySQL client tools or configure MYSQLDUMP_PATH."));
       else reject(new Error("Could not start mysqldump. Check MYSQLDUMP_PATH and executable permissions."));
     });
     child.once("close", (code) => {
       if (code === 0) resolve();
-      else reject(new Error(`mysqldump failed with exit code ${code === null ? "unknown" : code}. Check database access and client compatibility.`));
+      else {
+        const detail = stderr.trim();
+        console.error("Database backup mysqldump error:", detail || "No error output was provided.");
+        reject(new Error(`mysqldump failed with exit code ${code === null ? "unknown" : code}. Check the backend logs for the MySQL error.`));
+      }
     });
   });
   const outputResult = pipeline(child.stdout, createGzip(), fs.createWriteStream(outputPath, { flags: "wx", mode: 0o600 }));
