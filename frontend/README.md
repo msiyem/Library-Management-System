@@ -1,84 +1,81 @@
-# IICT Library Management System - Frontend (Simplified)
+# IICT Library Management System — Frontend
 
-A Next.js 16 (App Router) frontend paired with the simplified MySQL backend built earlier in
-this project. Two roles only - **librarian** and **student** - no reservations, fines,
-payments, or notifications, matching the trimmed-down spec.
+The frontend is a Next.js App Router application for students and librarians. It provides role-specific library workflows and communicates with the Express API documented in [`../backend/README.md`](../backend/README.md).
 
-Every page is a server component; interactivity lives in small `"use client"` islands (forms,
-dialogs, tables with actions) that receive server-fetched data as props - same pattern used
-throughout this project.
+## Features
 
-## Getting Started
+- Student and librarian dashboards with role-specific navigation.
+- Student book browsing, search/filtering, borrow requests, request history, borrow history, and account password changes.
+- Librarian book and physical-copy management, CSV/XLSX imports, categories, authors, publishers, student directory, circulation, reports, and borrowing-period settings.
+- Server-rendered pages and server actions for data access, with client components for interactive controls.
+- Responsive interface, light/dark theme support, reusable data tables, search, filters, pagination, dialogs, and status indicators.
+
+## Technology
+
+Next.js 16, React 19, TypeScript, Tailwind CSS 4, Radix UI, shadcn-style components, Lucide icons, Recharts, Zod, and Sonner. See [`package.json`](package.json) for the complete dependency list and versions.
+
+## Structure
+
+```text
+src/
+  actions/       Server actions and API request helpers
+  app/           App Router pages, layouts, route actions, and error states
+    auth/        Login and student registration UI
+    librarian/   Librarian workflows
+    student/     Student workflows
+  components/    Shared layout, public, book, borrow, profile, and UI components
+  hooks/         Reusable React hooks
+  lib/           Cookie, API, URL, and formatting helpers
+  types/         TypeScript API response types
+  middleware.ts  Role-aware route guard for dashboard paths
+public/          Static images, logos, and fonts
+```
+
+## Setup
+
+Requirements: Node.js compatible with the installed Next.js release and npm.
 
 ```bash
-npm install
-cp .env.example .env.local
-# NEXT_PUBLIC_BASE_URL=http://localhost:5000/api/v1  (matches the backend's default port)
-npm run dev
+cd frontend
+npm ci
 ```
 
-The backend requires authentication for **every** endpoint except login, so this frontend has
-no public book catalog - the landing page is just a simple marketing page with a login link.
+Create `frontend/.env.local` (or set the variable in the frontend runtime environment):
 
-## What's different from the earlier (Postgres) frontend
-
-- **Two roles, not three**: `librarian` and `student` (lowercase, matching the backend's MySQL
-  ENUM exactly) - no admin role.
-- **No camelize adapter needed on reads.** The Node/MySQL backend aliases every joined/computed
-  SQL column directly to camelCase (`b.shelf_number AS shelfNumber`), so `public_api_call` /
-  `private_api_call` don't need the deep snake_case-to-camelCase conversion the Postgres-backed
-  version required. Request *bodies* still use the backend's expected snake_case for a handful
-  of fields (`book_id`, `student_id`, `issue_date`, `author_id`, `publisher_id`, `category_id`,
-  `shelf_number`, `total_copies`) - those are set explicitly in each action.
-- **One author per book** (`author_id`, a single select) - not a multi-author picker.
-- **No due dates or fines anywhere.** Borrow records only track issue date, return date, and
-  status (`borrowed` | `returned`).
-- **No avatar upload, no profile editing.** The backend only supports login / logout /
-  change-password, so the profile page is read-only account info + a change-password form.
-- **Book covers use plain `<img>` tags**, not `next/image` - covers are served from the
-  backend's own `/uploads/covers/` path (configurable via `NEXT_PUBLIC_BASE_URL`), not a fixed
-  CDN host, so there's no hostname to bake into `next.config.ts`.
-- **Reports are JSON-only** (no CSV/Excel/PDF export) - the backend doesn't generate files,
-  matching "basic reports" in the spec. Five report types, each with its own input fields
-  (date range, student picker, single date, or year+month).
-
-## Folder Structure
-
-```
-src/
-  middleware.ts        edge-level auth/role guard for /librarian and /student
-  app/
-    page.tsx             public landing page (server component)
-    auth/login/          the only auth route - no register, no forgot-password
-    librarian/           dashboard, books/categories/authors/publishers mgmt,
-                         issue/return desk, borrow records, students directory + history,
-                         reports, profile
-    student/             dashboard, book search (read-only), my borrows, profile
-  actions/              global server actions (public/private api call helpers, auth session,
-                         book/category/author/publisher reads, student directory search)
-  components/
-    layout/              AppSidebar, DashboardShell, nav icon registry, theme toggle
-    public/              SiteHeader, SiteFooter, hero/features sections, user dropdown menu
-    books/                BookCard, BookGrid, BookFilterBar
-    borrow/                BorrowRecordsTable (shared by librarian records + student borrows +
-                          student-history detail page)
-    profile/              ProfileView, ChangePasswordCard (shared by both roles)
-    shared/                PageHeader, StatCard, StatusBadge, AvailabilityBadge, ConfirmDialog,
-                          ErrorState, pagination, search bar, status filter, AsyncCombobox,
-                          SimpleEntityManager (categories - has a description field),
-                          NameOnlyEntityManager (authors/publishers - name only)
-  types/                 one file per backend response shape (numeric IDs, matches MySQL schema)
+```dotenv
+NEXT_PUBLIC_BASE_URL=http://localhost:5000/api/v1
 ```
 
-## A Note on This Build
+`NEXT_PUBLIC_BASE_URL` must point to the API root and include `/api/v1`. The local backend defaults to port `5000`. Configure the backend separately using [`../backend/README.md`](../backend/README.md).
 
-Generated without `npm install` or a live backend in the authoring environment, so it's been
-checked with static analysis rather than a real run:
-- all 159 source files: brace/paren balance verified
-- every `@/...` and relative import resolves to an actual file
-- every `page.tsx`/`layout.tsx` confirmed to have zero `"use client"` directives
-- every shadcn `ui/` import cross-checked against that file's actual exports
-- every required npm package cross-checked against `package.json`
+## Commands
 
-Run `npm install && npm run build` as your first step and treat any TypeScript errors as normal
-first-pass fixes.
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start Next.js development server (normally `http://localhost:3000`) |
+| `npm run build` | Create a production build |
+| `npm run start` | Serve the production build |
+| `npm run lint` | Run ESLint |
+
+Run from the `frontend/` directory. `npm ci` uses the committed lockfile.
+
+## API, sessions, and access control
+
+The frontend server actions call the backend with `NEXT_PUBLIC_BASE_URL`. Protected calls send a bearer JWT. Login stores the token and role in HTTP-only, same-site cookies; logout clears the session. The Next.js middleware redirects unauthenticated users from `/librarian/*` and `/student/*` to login and redirects a mismatched role to its own dashboard. The backend independently authenticates requests and enforces role permissions; the frontend guard is not the security boundary.
+
+The public landing page and login/registration screens are frontend routes. The backend's `POST /auth/register` endpoint currently rejects public registration; librarian-managed student creation uses `/users/students`. See the backend API reference for exact behavior.
+
+Book cover URLs may be absolute Cloudinary URLs or backend-relative `/uploads/...` paths. `NEXT_PUBLIC_BASE_URL` is also used to derive the backend origin for relative assets.
+
+## UI and design system
+
+Reusable components under `src/components/ui` provide accessible primitives built around Radix UI and Tailwind CSS. Shared application components cover navigation, tables, search, filters, status badges, pagination, dialogs, forms, and loading/error states. Theme state is handled with `next-themes`.
+
+## Production deployment
+
+Deploy the frontend as a Node.js Next.js application using the repository's `build` and `start` scripts, or use a platform that supports Next.js deployment. Set `NEXT_PUBLIC_BASE_URL` to the reachable production API origin ending in `/api/v1` at build/runtime as required by the hosting platform. Configure the backend CORS allowlist to include the deployed frontend origin. No deployment provider or hosted frontend configuration is defined in this repository.
+
+## Related documentation
+
+- [Project overview and local setup](../README.md)
+- [Backend, database, and API reference](../backend/README.md)

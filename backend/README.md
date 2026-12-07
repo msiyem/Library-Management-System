@@ -1,155 +1,236 @@
-# IICT Library Management System - Backend (Simplified, MySQL)
+# IICT Library Management System — Backend
 
-A deliberately simple backend covering exactly the requirements in the spec: two roles
-(**librarian**, **student**), book/category/author/publisher management, book issue/return,
-borrowing history, dashboards, and five basic reports. No reservations, fines, payments, or
-notifications - those were out of scope for this version.
+Express API for the IICT Library Management System. It uses MySQL through `mysql2`, validates request data with Zod, and enforces JWT authentication and librarian/student permissions. Controllers contain the SQL and business logic directly; the repository has no separate model or service layer.
 
-## Folder Structure
+## Features
 
-```
+- Student and librarian authentication, profiles, password changes, and librarian-managed student accounts.
+- Book catalog, metadata, physical-copy/accession tracking, book-cover uploads, and spreadsheet imports.
+- Borrow requests, librarian approvals/rejections, issuing and returning copies, and circulation history.
+- Librarian and student dashboards, five JSON reports, and configurable borrowing period.
+- Input validation, centralized API errors, CORS configuration, and a scheduled job that expires pending borrow requests.
+
+## Technology and architecture
+
+Node.js (CommonJS), Express 4, MySQL 8-compatible SQL, `mysql2`, JWT, bcrypt, Zod, Multer, and `xlsx`. Cover images are uploaded directly to Cloudinary using the built-in HTTPS integration when Cloudinary credentials are configured. The server serves the `backend/uploads` directory as a legacy/static `/uploads` path as well.
+
+```text
 src/
-  config/           env.js, db.js (MySQL pool), logger.js
-  routes/           one file per resource, thin - just wires middleware + controller
-  controllers/      ALL logic + raw SQL queries inline (no separate services/models layer)
-  middlewares/      auth (JWT), rbac (role check), validate (Zod), upload (multer), error handling
-  validators/        Zod schemas per resource
-  database/
-    schema.sql       idempotent CREATE TABLE IF NOT EXISTS statements
-    migrate.js        creates the database (if needed) and runs schema.sql
-    seed.js           creates one librarian + one student account from .env
-  app.js / server.js
-Book cover images are uploaded to Cloudinary. Configure `CLOUDINARY_CLOUD_NAME`,
-`CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in the backend environment.
-`CLOUDINARY_FOLDER` optionally selects the Cloudinary folder (default: `library/covers`).
-MySQL TLS is controlled by `DB_SSL`. Set `DB_SSL=false` for a local MySQL server that does
-not support TLS. For TiDB Cloud or another TLS-required database, set `DB_SSL=true` in the
-backend environment both locally and in the deployment platform's environment variables.
-The connection requires TLS 1.2 or newer and verifies certificates using Node.js's trusted
-certificate authorities.
+  app.js, server.js       Express setup and server startup
+  config/                 Environment, MySQL pool, logger
+  controllers/            Request handlers and SQL
+  database/               schema.sql, migrate.js, seed.js, migrations/
+  jobs/                   Borrow-request expiry job
+  middlewares/            Authentication, RBAC, validation, uploads, errors
+  routes/                 Versioned API route definitions
+  tests/                  Node test-runner tests
+  utils/                  JWT, hashing, dates, pagination, Cloudinary, API response/error
+  validators/             Zod schemas for input validation
+uploads/covers/           Legacy/local cover asset directory
 ```
 
-As requested, there is **no models or services folder** - every controller talks to MySQL
-directly via `pool.query(...)`, with a small `SELECT` column-alias constant at the top of each
-controller file for reuse between its own functions (not a shared model layer, just local
-reuse within that one file).
+## Requirements and setup
 
-## Data Model
-
-- `users` - id, name, email, password (bcrypt hash), role (`librarian` | `student`), phone
-- `categories` - id, name, description
-- `authors` - id, name
-- `publishers` - id, name
-- `books` - isbn, title, author_id, publisher_id, category_id, edition, language,
-  shelf_number, total_copies, available_copies, description, cover_image
-  - **One author per book** (single `author_id` foreign key), matching the spec's book field
-    list which says "Author" (singular), not "Authors".
-- `borrow_transactions` - book_id, student_id, librarian_id (who issued/received), issue_date,
-  return_date, status (`borrowed` | `returned`)
-  - No due dates, no fines - the spec's Book Issue/Return/History sections only mention issue
-    date, return date, and status.
-
-All API responses use camelCase keys (`shelfNumber`, `totalCopies`, `availableCopies`,
-`bookTitle`, `studentName`, ...) even though the database itself uses snake_case columns -
-every joined/computed column is aliased to camelCase directly in the SQL (e.g.
-`b.shelf_number AS shelfNumber`), so there's no need for any camelCase/snake_case conversion
-layer on the client side, unlike the earlier PostgreSQL-based version of this project.
-
-## Setup
+Use Node.js and npm, plus a MySQL-compatible server reachable by the backend. From the repository root:
 
 ```bash
-npm install
-cp .env.example .env
-# edit .env: set your MySQL password, JWT secret, etc.
-
-npm run migrate   # creates the database and tables
-npm run seed       # creates one librarian + one student account (see .env for credentials)
-npm run dev        # starts the server with nodemon
+cd backend
+npm ci
 ```
 
-Server runs on `http://localhost:5000` by default. All API routes are mounted under `/api/v1`.
+Create `backend/.env` with values for your environment. A minimal local example is:
 
-### Physical copy tracking migration
+```dotenv
+PORT=5000
+NODE_ENV=development
+DB_HOST=localhost
+DB_PORT=3306
+DB_USER=root
+DB_PASSWORD=your-local-database-password
+DB_NAME=iict_library
+DB_SSL=false
+JWT_SECRET=replace-with-a-long-random-secret
+JWT_EXPIRES_IN=7d
+CORS_ORIGINS=http://localhost:3000
+APP_TIME_ZONE=Asia/Dhaka
+```
 
-Run `npm run migrate` from `backend/` against an existing database before starting the updated application. The migration preserves existing books, requests, and loan rows. Existing loans keep `book_copy_id = NULL` and are shown as legacy transactions whose physical copy was not recorded; no accession numbers are generated for them. Existing aggregate copy counts are retained in `books.legacy_untracked_copies` and `books.legacy_untracked_available_copies`, while the normal inventory counters become counts of registered `book_copies` only.
+`JWT_SECRET` is required. Database host, user, and database name default to `localhost`, `root`, and `iict_library`; database port defaults to `3306`, and an empty database password is allowed by configuration. `DB_SSL=true` enables TLS (minimum TLS 1.2). For deployment, supply private values through the host's secret/environment settings and use a strong unique JWT secret.
 
-Librarians can register known available legacy stock by entering its real accession number and selecting the legacy registration option in the book copy manager. New acquisitions should be added without that option. Each spreadsheet import row represents exactly one physical copy and must include an `Accession Number`; do not provide multiple numbers in one cell. The default borrowing period remains 15 days in `library_settings` (row `id = 1`).
+## Environment variables
 
-## Authentication
+| Variable | Required | Description / default |
+|---|---:|---|
+| `PORT` | No | HTTP port; `5000` |
+| `NODE_ENV` | No | Runtime mode; `development` |
+| `DB_HOST` | No | MySQL host; `localhost` |
+| `DB_PORT` | No | MySQL port; `3306` |
+| `DB_USER` | No | MySQL user; `root` |
+| `DB_PASSWORD` | No | MySQL password; empty string |
+| `DB_NAME` | No | Database name; `iict_library` |
+| `DB_SSL` | No | Exactly `true` enables TLS 1.2+; otherwise disabled |
+| `JWT_SECRET` | **Yes** | Secret used to sign and verify JWTs; use a strong private value |
+| `JWT_EXPIRES_IN` | No | JWT lifetime; `7d` |
+| `BCRYPT_SALT_ROUNDS` | No | bcrypt cost; `10` |
+| `CORS_ORIGINS` | No | Comma-separated allowed origins; defaults to `http://localhost:3000` |
+| `APP_TIME_ZONE` | No | Time zone used for business-date calculations; `Asia/Dhaka` |
+| `CLOUDINARY_CLOUD_NAME` | For cover uploads | Cloudinary cloud identifier |
+| `CLOUDINARY_API_KEY` | For cover uploads | Cloudinary API key |
+| `CLOUDINARY_API_SECRET` | For cover uploads | Cloudinary API secret; keep private |
+| `CLOUDINARY_FOLDER` | No | Cloudinary folder; `library/covers` |
+| `SEED_ENABLED` | No | Seed script flag; only the literal `true` enables it |
+| `SEED_LIBRARIAN_NAME` / `SEED_LIBRARIAN_EMAIL` / `SEED_LIBRARIAN_PASSWORD` | No | Seeded librarian identity; defaults are development placeholders and must be overridden before seeding any shared or deployed environment |
+| `SEED_STUDENT_NAME` / `SEED_STUDENT_EMAIL` / `SEED_STUDENT_PASSWORD` | No | Seeded student identity; defaults are development placeholders and must be overridden before seeding any shared or deployed environment |
 
-Every route requires a valid JWT **except** `POST /api/v1/auth/register` and
-`POST /api/v1/auth/login`. Send the token as `Authorization: Bearer <token>`.
+The seeder reads the `SEED_*` values when invoked. Review `src/database/seed.js` before using it in a shared environment. Never commit `.env` files or real secrets.
 
-Students can self-register via `POST /api/v1/auth/register` - this always creates a `student`
-account regardless of what's sent in the request body (there's no `role` field to submit), so
-nobody can register themselves as a librarian this way. Librarian accounts are still
-provisioned via `npm run seed` (or created directly in the database) - there's no
-self-registration path for librarians, matching the idea that only an existing librarian
-(or the system operator) should be able to grant that role.
+## Database and migrations
 
-### API Reference
+`src/database/schema.sql` creates the current tables idempotently: `users`, `categories`, `authors`, `publishers`, `books`, `book_copies`, `borrow_transactions`, `borrow_requests`, and `library_settings`. The schema uses foreign keys to protect related records and stores roles/statuses as enums. The singleton `library_settings` row starts with a 15-day borrowing period.
 
-| Method | Path | Role | Description |
+Run the migration utility after setting the database connection values:
+
+```bash
+npm run migrate
+```
+
+It creates the configured database if needed, applies `schema.sql`, and contains compatibility steps for earlier schema versions, including physical-copy/accession data and book/student metadata. It can alter existing data; back up an existing database before running it. The SQL files under `src/database/migrations/` are historical, individually named migrations and are not run by a separate migration framework; `npm run migrate` is the current entry point.
+
+To create demo accounts, set `SEED_ENABLED=true` and set the `SEED_*` values to non-default credentials, then run:
+
+```bash
+npm run seed
+```
+
+Inspect seeder behavior in source before using it against data you need to preserve.
+
+## Run and verify
+
+```bash
+npm run dev
+```
+
+The server checks its MySQL connection before listening. The default local API base is `http://localhost:5000/api/v1`; `GET /health` is an unauthenticated health endpoint. Other available commands:
+
+| Command | Purpose |
+|---|---|
+| `npm start` | Start server with Node.js |
+| `npm run dev` | Start with nodemon |
+| `npm run migrate` | Create/update schema |
+| `npm run seed` | Run configured account seeding |
+| `npm test` | Run Node's built-in test runner |
+
+## API conventions and authentication
+
+API routes use the `/api/v1` prefix. Protected endpoints expect `Authorization: Bearer <token>`. Login returns a JWT; the frontend stores it in an HTTP-only cookie and its server actions forward it. The API checks account status and role on each protected request. `POST /api/v1/auth/register` deliberately returns a denial; students are created by an authorized librarian through `/users/students`. The `GET /health` and `GET /` root health/info routes do not use the `/api/v1` prefix.
+
+Validation middleware applies Zod schemas where present. Errors flow through the not-found and centralized error middleware and use the API response/error helpers. JSON is accepted for standard requests; cover uploads are multipart form data. Book cover uploads accept JPG, PNG, or WEBP up to 15 MB. Book imports accept CSV, XLSX, or XLS; student imports accept XLSX. Spreadsheet upload fields are named `file` and are limited to 10 MB.
+
+## API reference
+
+All paths below are relative to `/api/v1`. Unless marked **Public**, authenticate first. `Librarian` and `Student` indicate the required role. Query parameters are shown where supported; validation and response fields are defined in `src/validators/` and `src/controllers/`.
+
+### Authentication
+
+| Method | Path | Access | Purpose |
 |---|---|---|---|
-| POST | `/auth/register` | - | `{ name, email, password, confirmPassword, phone? }` -> `{ user, token }`. Always creates a `student` account. |
-| POST | `/auth/login` | - | `{ email, password }` -> `{ user, token }` |
-| POST | `/auth/logout` | any | Stateless - just an acknowledgement endpoint |
-| PATCH | `/auth/change-password` | any | `{ currentPassword, newPassword }` |
-| GET | `/auth/me` | any | Current user profile |
+| `POST` | `/auth/register` | Public | Deliberately denies public registration; use librarian student creation |
+| `POST` | `/auth/login` | Public | Authenticate with email and password; returns user and token |
+| `POST` | `/auth/logout` | Any authenticated user | Acknowledge logout (JWT is stateless; client clears its cookie) |
+| `PATCH` | `/auth/change-password` | Any authenticated user | Change current user's password |
+| `GET` | `/auth/me` | Any authenticated user | Return current user profile |
 
-### Books
-| Method | Path | Role | Description |
+### Books and physical copies
+
+| Method | Path | Access | Purpose |
 |---|---|---|---|
-| GET | `/books` | any | `?q=&isbn=&author=&publisher=&category=&availability=available\|borrowed&page=&limit=` |
-| GET | `/books/:id` | any | Book detail |
-| POST | `/books` | librarian | multipart/form-data: `isbn, title, author_id?, publisher_id?, category_id?, edition?, language?, shelf_number?, total_copies, description?, cover_image? (file)` |
-| PUT | `/books/:id` | librarian | Same fields, all optional; changing `total_copies` keeps `available_copies` consistent with copies currently checked out |
-| DELETE | `/books/:id` | librarian | Blocked (409) if any copies are currently borrowed |
+| `GET` | `/books` | Any authenticated user | Search/filter and paginate books (`q`, `isbn`, `author`, `publisher`, `category`, `availability`, `page`, `limit`) |
+| `GET` | `/books/:id` | Any authenticated user | Get book details |
+| `POST` | `/books` | Librarian | Create book; multipart cover field `cover_image` optional |
+| `PUT` | `/books/:id` | Librarian | Update book; multipart cover field `cover_image` optional |
+| `DELETE` | `/books/:id` | Librarian | Delete book where circulation/copy constraints allow |
+| `PATCH` | `/books/:id/status` | Librarian | Change active status |
+| `POST` | `/books/import` | Librarian | Import CSV/XLSX/XLS, multipart field `file` |
+| `GET` | `/books/:id/copies` | Librarian or Student | List copy inventory |
+| `GET` | `/books/copies/search` | Librarian | Search copy inventory |
+| `POST` | `/books/:id/copies` | Librarian | Add physical copies |
+| `POST` | `/books/:id/copies/assign-accessions` | Librarian | Assign accession numbers to eligible copies |
+| `PATCH` | `/books/copies/:copyId` | Librarian | Update a physical copy |
+| `DELETE` | `/books/copies/:copyId` | Librarian | Archive or delete a copy, subject to its state |
 
-### Categories / Authors / Publishers
-Identical shape for all three (`/categories`, `/authors`, `/publishers`):
-| Method | Path | Role |
+### Catalog metadata
+
+These endpoints exist for each of `/categories`, `/authors`, and `/publishers`:
+
+| Method | Path | Access | Purpose |
+|---|---|---|---|
+| `GET` | `/categories`, `/authors`, `/publishers` | Any authenticated user | List records |
+| `GET` | `/categories/:id`, `/authors/:id`, `/publishers/:id` | Any authenticated user | Get one record |
+| `POST` | `/categories`, `/authors`, `/publishers` | Librarian | Create record |
+| `PUT` | `/categories/:id`, `/authors/:id`, `/publishers/:id` | Librarian | Update record |
+| `DELETE` | `/categories/:id`, `/authors/:id`, `/publishers/:id` | Librarian | Delete record, subject to references |
+
+### Students
+
+All `/users/students` endpoints require a librarian role.
+
+| Method | Path | Purpose |
 |---|---|---|
-| GET | `/` | any |
-| GET | `/:id` | any |
-| POST | `/` | librarian |
-| PUT | `/:id` | librarian |
-| DELETE | `/:id` | librarian |
+| `GET` | `/users/students` | Search/list students |
+| `POST` | `/users/students` | Create a student account |
+| `POST` | `/users/students/import` | Import `.xlsx` workbook, multipart field `file` |
+| `GET` | `/users/students/:id` | Get student details/history view |
+| `PATCH` | `/users/students/:id/status` | Change student active status |
 
-(Authors/publishers only have a `name` field; categories also have `description` - matching
-what the spec actually asked for management of, without inventing extra fields.)
+### Circulation, requests, dashboards, and settings
 
-### Borrow
-| Method | Path | Role | Description |
+| Method | Path | Access | Purpose |
 |---|---|---|---|
-| POST | `/borrow/issue` | librarian | `{ book_id, student_id, issue_date }` - decrements `available_copies`, fails with 409 if none available |
-| POST | `/borrow/:id/return` | librarian | Marks returned, increments `available_copies` |
-| GET | `/borrow` | librarian | All transactions - `?status=&student_id=&from=&to=&page=&limit=` |
-| GET | `/borrow/me` | student | Own borrow history - `?status=&page=&limit=` |
-| GET | `/borrow/student/:studentId` | librarian | A specific student's full history |
+| `POST` | `/borrow/issue` | Librarian | Issue a book/copy to a student |
+| `POST` | `/borrow/:id/return` | Librarian | Record a return |
+| `GET` | `/borrow` | Librarian | List circulation records (filters include status, student, date range, pagination) |
+| `GET` | `/borrow/me` | Student | Current student's circulation history |
+| `GET` | `/borrow/student/:studentId` | Librarian | A student's circulation history |
+| `POST` | `/borrow/requests` | Student | Submit a borrow request |
+| `GET` | `/borrow/requests/me` | Student | List own requests |
+| `GET` | `/borrow/requests` | Librarian | List requests for review |
+| `POST` | `/borrow/requests/:id/accept` | Librarian | Accept a request and create its circulation transaction |
+| `POST` | `/borrow/requests/:id/reject` | Librarian | Reject a request |
+| `GET` | `/dashboard/student` | Student | Student dashboard summary |
+| `GET` | `/dashboard/librarian` | Librarian | Librarian dashboard summary |
+| `GET` | `/settings` | Librarian | Read library settings |
+| `PATCH` | `/settings/borrowing-period` | Librarian | Set borrowing period from 1 to 365 days (`borrowing_period_days`) |
 
-### Dashboard
-| Method | Path | Role | Returns |
-|---|---|---|---|
-| GET | `/dashboard/librarian` | librarian | `totalBooks, totalCopies, availableBooks, borrowedBooks, issuedToday, returnedToday` |
-| GET | `/dashboard/student` | student | `currentlyBorrowed, totalBorrowed, recentlyBorrowed[]` |
+### Reports (librarian)
 
-### Reports (librarian only)
-| Method | Path | Description |
+| Method | Path | Purpose |
 |---|---|---|
-| GET | `/reports/issued-books` | Books currently issued (not yet returned) |
-| GET | `/reports/returned-books?from=YYYY-MM-DD&to=YYYY-MM-DD` | Books returned within a date range |
-| GET | `/reports/student/:studentId` | Full borrowing history of one student |
-| GET | `/reports/daily-issued?date=YYYY-MM-DD` | Books issued on a given day (defaults to today) |
-| GET | `/reports/monthly-issued?year=YYYY&month=M` | Books issued in a given month (defaults to current month) |
+| `GET` | `/reports/issued-books` | Currently unreturned books |
+| `GET` | `/reports/returned-books?from=YYYY-MM-DD&to=YYYY-MM-DD` | Returns in a date range |
+| `GET` | `/reports/student/:studentId` | Student borrowing history |
+| `GET` | `/reports/daily-issued?date=YYYY-MM-DD` | Issues for a date (defaults to business today) |
+| `GET` | `/reports/monthly-issued?year=YYYY&month=M` | Issues for a month (defaults to current business month) |
 
-Reports return plain JSON (`{ report, count, rows }`) - no CSV/Excel/PDF export in this
-simplified version, since that wasn't part of the spec.
+Reports return JSON; there is no report file-export endpoint in the current API.
 
-## A note on this build
+### Request example
 
-Written as source files without a live MySQL instance or `npm install` in the authoring
-environment, so it's been checked with static analysis (brace/paren balance across every file,
-every `require(...)` path resolves to a real file, every route wires up an existing controller
-export) rather than an actual run. Run `npm install && npm run migrate && npm run seed && npm run dev`
-as your first step.
+```bash
+curl http://localhost:5000/api/v1/books \
+  -H "Authorization: Bearer <token>"
+```
+
+Use the validators and controller handlers as the source of truth for exact payload schemas and response shapes. There is no generated OpenAPI/Swagger specification in the repository.
+
+## Cloudinary covers
+
+The API uploads book covers to Cloudinary using the configured `CLOUDINARY_*` credentials. Create/configure those values to use cover uploads. If not configured, a cover upload returns an API error; other features do not need Cloudinary credentials. Cover upload responses store a secure Cloudinary URL. The static `/uploads` mount remains in the app for legacy/local assets.
+
+## Deployment
+
+The repository defines a Node.js API process and a MySQL database connection but does not specify a deployment provider, container setup, or hosted database. Deploy the backend to a Node.js host, configure its environment variables and MySQL network/TLS settings, run `npm ci` and `npm run migrate`, then start it with `npm start`. Configure `CORS_ORIGINS` with the exact frontend origin, and set the frontend's `NEXT_PUBLIC_BASE_URL` to this API's `/api/v1` URL. Set Cloudinary credentials if cover uploads are required. Run the expiry job with the API process; it starts automatically with the server.
+
+## Related documentation
+
+- [Project overview and local setup](../README.md)
+- [Frontend setup and architecture](../frontend/README.md)

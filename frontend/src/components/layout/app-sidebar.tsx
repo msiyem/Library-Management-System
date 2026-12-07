@@ -28,7 +28,7 @@ export function AppSidebar({ sections, user, profileUrl, homeUrl }: AppSidebarPr
     <Sidebar collapsible="icon">
       <SidebarHeader className="border-b border-sidebar-border">
         <Link href={homeUrl} className="flex items-center gap-2 px-2 py-2">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <div className="flex size-8 -ml-2 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <BookMarked className="size-4" />
           </div>
           <span className="truncate font-semibold group-data-[collapsible=icon]:hidden">
