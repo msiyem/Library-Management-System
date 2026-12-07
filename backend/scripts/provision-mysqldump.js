@@ -85,7 +85,10 @@ async function provision() {
 
     await fs.promises.rm(BUNDLE_ROOT, { recursive: true, force: true });
     await fs.promises.mkdir(path.dirname(BUNDLE_ROOT), { recursive: true });
-    await fs.promises.rename(stagedBundle, BUNDLE_ROOT);
+    // The temporary build directory may be on /tmp, a different filesystem from
+    // the Render project directory. Copying works across filesystem boundaries;
+    // rename() would fail with EXDEV there.
+    await fs.promises.cp(stagedBundle, BUNDLE_ROOT, { recursive: true, force: true });
     console.log(`Provisioned and verified ${verification.stdout.trim()} in the backend deploy artifact.`);
   } finally {
     await fs.promises.rm(workDirectory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
