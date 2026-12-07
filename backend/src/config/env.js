@@ -1,5 +1,10 @@
 require("dotenv").config();
 
+const configuredBackupTimeout = Number(process.env.DATABASE_BACKUP_TIMEOUT_MS);
+const databaseBackupTimeoutMs = Number.isFinite(configuredBackupTimeout) && configuredBackupTimeout >= 1_000
+  ? Math.min(configuredBackupTimeout, 24 * 60 * 60 * 1000)
+  : 15 * 60 * 1000;
+
 function required(name, fallback) {
   const value = process.env[name] ?? fallback;
   if (value === undefined) {
@@ -11,6 +16,8 @@ function required(name, fallback) {
 module.exports = {
   port: Number(process.env.PORT) || 5000,
   nodeEnv: process.env.NODE_ENV || "development",
+  mysqldumpPath: process.env.MYSQLDUMP_PATH || null,
+  databaseBackupTimeoutMs,
 
   db: {
     host: required("DB_HOST", "localhost"),

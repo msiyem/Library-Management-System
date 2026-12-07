@@ -11,5 +11,6 @@ router.use("/borrow", require("./borrow.routes"));
 router.use("/dashboard", require("./dashboard.routes"));
 router.use("/reports", require("./report.routes"));
 router.use("/settings", require("./settings.routes"));
+router.use("/database-backups", require("./database-backup.routes"));
 
 module.exports = router;

@@ -9,6 +9,7 @@ export type IconName =
   | "ClipboardList"
   | "Users2"
   | "FileBarChart"
+  | "Database"
   | "User";
 
 export interface NavItem {

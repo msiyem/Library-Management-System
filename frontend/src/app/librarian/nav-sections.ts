@@ -28,6 +28,7 @@ export const librarianNavSections: NavSection[] = [
     label: "Insights",
     items: [
       { title: "Reports", url: "/librarian/reports", icon: "FileBarChart" },
+      { title: "Database Backup", url: "/librarian/database-backup", icon: "Database", exactMatch: true },
       { title: "Profile", url: "/librarian/profile", icon: "User" },
     ],
   },

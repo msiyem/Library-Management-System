@@ -9,6 +9,7 @@ import {
   ClipboardList,
   Users2,
   FileBarChart,
+  Database,
   User,
   type LucideIcon,
 } from "lucide-react";
@@ -27,5 +28,6 @@ export const ICON_REGISTRY: Record<IconName, LucideIcon> = {
   ClipboardList,
   Users2,
   FileBarChart,
+  Database,
   User,
 };
